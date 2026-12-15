@@ -1,0 +1,15 @@
+{
+  "name": "ai-exp",
+  "version": "1.0.0",
+  "description": "A 20 × 20 Snake world with original pixel art drawn entirely in code (no external assets, so no licensing concerns).",
+  "main": "observation.js",
+  "scripts": {
+    "test": "node test_snake.js && node test_observation.js && node test_brain.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@tensorflow/tfjs": "^4.22.0"
+  }
+}

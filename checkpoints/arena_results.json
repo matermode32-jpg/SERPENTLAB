@@ -1,0 +1,289 @@
+{
+  "checkpoint": "checkpoints/trained40_seed1234.json",
+  "checkpointSha256": "78b6f3f7d1fa363e7fe8a38fe84851e8f958f70d69ecc6cbed75b96a07acba38",
+  "checkpointUnchanged": true,
+  "restoreExact": true,
+  "weightsUnchangedByEval": true,
+  "weightSum": 47.88636967141065,
+  "evalSeconds": 113.9,
+  "perArena": [
+    {
+      "arena": "01 OPEN FIELD",
+      "difficulty": "BASELINE",
+      "episodes": 100,
+      "successes": 100,
+      "successRate": 100,
+      "failureRate": 0,
+      "avgApples": 5,
+      "medianApples": 5,
+      "avgSteps": 99.1,
+      "medianSteps": 99.5,
+      "avgReward": 69.06,
+      "bestApples": 5,
+      "terminations": {
+        "wall": 0,
+        "obstacle": 0,
+        "self": 0,
+        "success": 100,
+        "timeout": 0
+      }
+    },
+    {
+      "arena": "02 SINGLE BARRIER",
+      "difficulty": "EASY",
+      "episodes": 100,
+      "successes": 27,
+      "successRate": 27,
+      "failureRate": 73,
+      "avgApples": 2.5,
+      "medianApples": 2,
+      "avgSteps": 1466.6,
+      "medianSteps": 2000,
+      "avgReward": 15.66,
+      "bestApples": 5,
+      "terminations": {
+        "wall": 1,
+        "obstacle": 0,
+        "self": 0,
+        "success": 27,
+        "timeout": 72
+      }
+    },
+    {
+      "arena": "03 U-SHAPED TRAP",
+      "difficulty": "MEDIUM",
+      "episodes": 100,
+      "successes": 86,
+      "successRate": 86,
+      "failureRate": 14,
+      "avgApples": 4.61,
+      "medianApples": 5,
+      "avgSteps": 370.9,
+      "medianSteps": 107,
+      "avgReward": 59.64,
+      "bestApples": 5,
+      "terminations": {
+        "wall": 0,
+        "obstacle": 0,
+        "self": 0,
+        "success": 86,
+        "timeout": 14
+      }
+    },
+    {
+      "arena": "04 CENTRAL ISLAND",
+      "difficulty": "EASY",
+      "episodes": 100,
+      "successes": 78,
+      "successRate": 78,
+      "failureRate": 22,
+      "avgApples": 4.36,
+      "medianApples": 5,
+      "avgSteps": 520.3,
+      "medianSteps": 113.5,
+      "avgReward": 54.04,
+      "bestApples": 5,
+      "terminations": {
+        "wall": 0,
+        "obstacle": 0,
+        "self": 0,
+        "success": 78,
+        "timeout": 22
+      }
+    },
+    {
+      "arena": "05 MULTIPLE PATHS",
+      "difficulty": "MEDIUM",
+      "episodes": 100,
+      "successes": 14,
+      "successRate": 14,
+      "failureRate": 86,
+      "avgApples": 2.18,
+      "medianApples": 2,
+      "avgSteps": 1716.2,
+      "medianSteps": 2000,
+      "avgReward": 7.36,
+      "bestApples": 5,
+      "terminations": {
+        "wall": 1,
+        "obstacle": 0,
+        "self": 0,
+        "success": 14,
+        "timeout": 85
+      }
+    },
+    {
+      "arena": "06 DEAD-END MAZE",
+      "difficulty": "HARD",
+      "episodes": 100,
+      "successes": 2,
+      "successRate": 2,
+      "failureRate": 98,
+      "avgApples": 0.96,
+      "medianApples": 1,
+      "avgSteps": 1962.6,
+      "medianSteps": 2000,
+      "avgReward": -9.62,
+      "bestApples": 5,
+      "terminations": {
+        "wall": 0,
+        "obstacle": 0,
+        "self": 0,
+        "success": 2,
+        "timeout": 98
+      }
+    },
+    {
+      "arena": "07 WINDING LABYRINTH",
+      "difficulty": "HARD",
+      "episodes": 100,
+      "successes": 6,
+      "successRate": 6,
+      "failureRate": 94,
+      "avgApples": 0.96,
+      "medianApples": 0,
+      "avgSteps": 1888.9,
+      "medianSteps": 2000,
+      "avgReward": -8.08,
+      "bestApples": 5,
+      "terminations": {
+        "wall": 0,
+        "obstacle": 0,
+        "self": 0,
+        "success": 6,
+        "timeout": 94
+      }
+    },
+    {
+      "arena": "08 NARROW BOTTLENECKS",
+      "difficulty": "HARD",
+      "episodes": 100,
+      "successes": 3,
+      "successRate": 3,
+      "failureRate": 97,
+      "avgApples": 0.99,
+      "medianApples": 1,
+      "avgSteps": 1941.1,
+      "medianSteps": 2000,
+      "avgReward": -8.9,
+      "bestApples": 5,
+      "terminations": {
+        "wall": 0,
+        "obstacle": 0,
+        "self": 0,
+        "success": 3,
+        "timeout": 97
+      }
+    },
+    {
+      "arena": "09 COMPLEX LABYRINTH",
+      "difficulty": "VERY HARD",
+      "episodes": 100,
+      "successes": 7,
+      "successRate": 7,
+      "failureRate": 93,
+      "avgApples": 1.41,
+      "medianApples": 1,
+      "avgSteps": 1735.3,
+      "medianSteps": 2000,
+      "avgReward": -2.54,
+      "bestApples": 5,
+      "terminations": {
+        "wall": 0,
+        "obstacle": 7,
+        "self": 0,
+        "success": 7,
+        "timeout": 86
+      }
+    },
+    {
+      "arena": "10 FINAL UNSEEN MAZE",
+      "difficulty": "EXPERT",
+      "episodes": 100,
+      "successes": 13,
+      "successRate": 13,
+      "failureRate": 87,
+      "avgApples": 1.89,
+      "medianApples": 1,
+      "avgSteps": 1735.2,
+      "medianSteps": 2000,
+      "avgReward": 4.07,
+      "bestApples": 5,
+      "terminations": {
+        "wall": 0,
+        "obstacle": 1,
+        "self": 0,
+        "success": 13,
+        "timeout": 86
+      }
+    }
+  ],
+  "aggregate": {
+    "episodes": 1000,
+    "successes": 336,
+    "successRate": 33.6,
+    "failureRate": 66.4,
+    "avgApples": 2.486,
+    "avgSteps": 1343.6,
+    "avgReward": 18.07,
+    "terminations": {
+      "wall": 2,
+      "obstacle": 8,
+      "self": 0,
+      "success": 336,
+      "timeout": 654
+    }
+  },
+  "seeds": [
+    {
+      "arena": "01",
+      "from": 41000,
+      "to": 41099
+    },
+    {
+      "arena": "02",
+      "from": 42000,
+      "to": 42099
+    },
+    {
+      "arena": "03",
+      "from": 43000,
+      "to": 43099
+    },
+    {
+      "arena": "04",
+      "from": 44000,
+      "to": 44099
+    },
+    {
+      "arena": "05",
+      "from": 45000,
+      "to": 45099
+    },
+    {
+      "arena": "06",
+      "from": 46000,
+      "to": 46099
+    },
+    {
+      "arena": "07",
+      "from": 47000,
+      "to": 47099
+    },
+    {
+      "arena": "08",
+      "from": 48000,
+      "to": 48099
+    },
+    {
+      "arena": "09",
+      "from": 49000,
+      "to": 49099
+    },
+    {
+      "arena": "10",
+      "from": 50000,
+      "to": 50099
+    }
+  ]
+}

@@ -1,0 +1,2728 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Snake — Phase 1</title>
+<style>
+  :root {
+    --bg: #10151d;
+    --panel: #1a2230;
+    --panel-2: #222d3f;
+    --line: #33415a;
+    --ink: #e8eef7;
+    --muted: #93a4bd;
+    --accent: #7ed07e;
+    --accent-ink: #12351a;
+    --danger: #ff6b6b;
+    --gold: #ffd166;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; height: 100%; }
+  body {
+    /* Fit exactly one screen: no page scrolling at any window size. */
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+    overscroll-behavior: none;
+    background:
+      radial-gradient(900px 500px at 50% -80px, #22334d 0%, transparent 60%),
+      var(--bg);
+    color: var(--ink);
+    font-family: "Courier New", ui-monospace, monospace;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 8px 12px;
+    gap: 6px;
+    transition: padding-left .25s ease; /* settings drawer glide */
+  }
+  /* When settings are open (wide layout), the app shifts right so
+     the docked panel never overlaps the board. */
+  body.settings-open { padding-left: 284px; }
+  @media (max-width: 699px) {
+    /* Narrow windows: shifting would crush the board, so the panel
+       overlays instead (gear stays top-left, page still never scrolls). */
+    body.settings-open { padding-left: 12px; }
+  }
+  header { text-align: center; flex-shrink: 0; }
+  h1 {
+    margin: 0;
+    font-size: clamp(20px, 4.2vh, 32px);
+    line-height: 1.1;
+    letter-spacing: 6px;
+    color: var(--accent);
+    text-shadow: 3px 3px 0 #14261a, 6px 6px 0 rgba(0,0,0,.35);
+  }
+  .subtitle { color: var(--muted); font-size: 11px; letter-spacing: 2px; margin-top: 2px; }
+
+  .cabinet {
+    background: var(--panel);
+    border: 3px solid var(--line);
+    border-radius: 10px;
+    box-shadow: 0 18px 50px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.06);
+    padding: 10px;
+    width: min(100%, 720px);
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .hud {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 8px;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
+  .stat {
+    flex: 1 1 120px;
+    background: var(--panel-2);
+    border: 2px solid var(--line);
+    border-radius: 6px;
+    padding: 4px 10px 6px;
+    text-align: center;
+  }
+  .stat .label { font-size: 10px; letter-spacing: 2px; color: var(--muted); }
+  .stat .value { font-size: clamp(18px, 3vh, 24px); line-height: 1.15; font-weight: bold; }
+  #score-value { color: var(--danger); }
+  #best-value { color: var(--gold); }
+
+  /* The stage takes whatever vertical space remains; the square
+     board inside it sizes to min(stage width, stage height), so the
+     board always fits the window without scrolling. */
+  .board-stage {
+    flex: 1 1 auto;
+    min-height: 0;
+    min-width: 0;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    container-type: size; /* enables cqw/cqh units for the board below */
+  }
+  .board-wrap {
+    position: relative;
+    aspect-ratio: 1 / 1;
+    /* Square sized to the smaller stage dimension — never distorted,
+       never overflowing. Second declaration wins where container
+       units are supported (all modern browsers). */
+    width: 100%;
+    width: min(100cqw, 100cqh);
+    max-width: 100%;
+    background: #000;
+    border: 4px solid #0b0f16;
+    border-radius: 6px;
+    overflow: hidden;
+    box-shadow: inset 0 0 0 2px #2c3a52;
+  }
+  canvas#game {
+    display: block;
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    cursor: pointer;
+  }
+  .overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    text-align: center;
+    background: rgba(8, 12, 20, .72);
+    padding: 20px;
+  }
+  .overlay[hidden] { display: none; }
+  .overlay h2 {
+    margin: 0;
+    font-size: clamp(24px, 6vw, 40px);
+    letter-spacing: 4px;
+    text-shadow: 3px 3px 0 rgba(0,0,0,.75), 0 0 18px rgba(0,0,0,.55);
+  }
+  .overlay[data-state="ready"] h2 { color: var(--accent); }
+  .overlay[data-state="paused"] h2 { color: var(--gold); }
+  .overlay[data-state="gameover"] h2 { color: var(--danger); }
+  .overlay[data-state="won"] h2 { color: var(--gold); }
+  .overlay p {
+    margin: 0;
+    color: #e6eefc;
+    font-size: clamp(12px, 2.6vw, 15px);
+    line-height: 1.5;
+    text-shadow: 1px 1px 3px rgba(0,0,0,.9);
+  }
+  .overlay .final-score { color: var(--gold); font-weight: bold; font-size: 1.15em; }
+  .overlay button {
+    margin-top: 8px;
+    font: inherit;
+    font-weight: bold;
+    letter-spacing: 2px;
+    background: var(--accent);
+    color: var(--accent-ink);
+    border: none;
+    border-radius: 6px;
+    padding: 10px 22px;
+    cursor: pointer;
+    box-shadow: 0 4px 0 #2c6e37;
+  }
+  .overlay button:active { transform: translateY(3px); box-shadow: 0 1px 0 #2c6e37; }
+
+  .toolbar {
+    display: flex;
+    gap: 10px;
+    margin-top: 8px;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
+  .toolbar button {
+    flex: 1 1 140px;
+    font: inherit;
+    font-weight: bold;
+    letter-spacing: 1px;
+    background: var(--panel-2);
+    color: var(--ink);
+    border: 2px solid var(--line);
+    border-radius: 6px;
+    padding: 7px;
+    cursor: pointer;
+  }
+  .toolbar button:hover { border-color: var(--accent); color: var(--accent); }
+
+  .panels {
+    display: flex;
+    gap: 12px;
+    margin-top: 8px;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
+  .panel {
+    flex: 1 1 250px;
+    background: var(--panel-2);
+    border: 2px solid var(--line);
+    border-radius: 6px;
+    padding: 7px 10px;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+  .panel h3 {
+    margin: 0 0 6px;
+    font-size: 12px;
+    letter-spacing: 2px;
+    color: var(--muted);
+  }
+  .panel kbd, .settings-panel kbd {
+    background: #0e141f;
+    border: 1px solid var(--line);
+    border-bottom-width: 3px;
+    border-radius: 4px;
+    padding: 0 6px;
+    font-family: inherit;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+  .debug-value { color: var(--accent); font-weight: bold; }
+  #state-value[data-state="playing"] { color: var(--accent); }
+  #state-value[data-state="paused"] { color: var(--gold); }
+  #state-value[data-state="gameover"], #state-value[data-state="won"] { color: var(--danger); }
+
+  .dpad {
+    display: none;
+    flex-shrink: 0;
+    margin-top: 8px;
+    width: 150px;
+    align-self: center;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+  .dpad button {
+    font: inherit;
+    font-size: 18px;
+    background: var(--panel-2);
+    color: var(--ink);
+    border: 2px solid var(--line);
+    border-radius: 8px;
+    padding: 10px 0;
+    cursor: pointer;
+    user-select: none;
+    touch-action: manipulation;
+  }
+  .dpad button:active { background: var(--accent); color: var(--accent-ink); }
+  .dpad .up { grid-column: 2; }
+  .dpad .left { grid-column: 1; grid-row: 2; }
+  .dpad .right { grid-column: 3; grid-row: 2; }
+  .dpad .down { grid-column: 2; grid-row: 3; }
+  @media (pointer: coarse) { .dpad { display: grid; } }
+
+  footer { color: var(--muted); font-size: 11px; text-align: center; letter-spacing: 1px; flex-shrink: 0; }
+  footer .dot { color: var(--accent); }
+
+  /* Settings gear (viewport corner) + dropdown panel. Fixed
+     positioning keeps both out of the layout flow, so opening
+     settings never changes the no-scroll fitted layout. */
+  #settings-btn {
+    position: fixed;
+    top: 8px;
+    left: 8px;
+    z-index: 60;
+    width: 34px;
+    height: 34px;
+    font-size: 18px;
+    line-height: 1;
+    background: var(--panel-2);
+    color: var(--ink);
+    border: 2px solid var(--line);
+    border-radius: 8px;
+    cursor: pointer;
+    box-shadow: 0 4px 14px rgba(0,0,0,.45);
+    transition: transform .25s ease, border-color .15s ease, color .15s ease;
+  }
+  #settings-btn:hover { border-color: var(--accent); color: var(--accent); }
+  #settings-btn.open {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: #24402c;
+    transform: rotate(90deg);
+  }
+  .settings-panel {
+    position: fixed;
+    top: 50px;
+    left: 8px;
+    z-index: 59;
+    width: min(260px, calc(100vw - 16px));
+    max-height: calc(100dvh - 72px);
+    overflow-y: auto;
+    background: var(--panel-2);
+    border: 2px solid var(--line);
+    border-radius: 10px;
+    box-shadow: 0 16px 40px rgba(0,0,0,.55);
+    padding: 12px 14px;
+    font-size: 12.5px;
+    line-height: 1.6;
+  }
+  .settings-panel[hidden] { display: none; }
+  .settings-title {
+    margin: 0 0 4px;
+    font-size: 13px;
+    letter-spacing: 3px;
+    color: var(--accent);
+  }
+  .settings-group h4 {
+    margin: 10px 0 6px;
+    font-size: 11px;
+    letter-spacing: 2px;
+    color: var(--muted);
+  }
+  .settings-group button {
+    display: block;
+    width: 100%;
+    margin: 6px 0;
+    font: inherit;
+    font-weight: bold;
+    letter-spacing: 1px;
+    background: var(--panel);
+    color: var(--ink);
+    border: 2px solid var(--line);
+    border-radius: 6px;
+    padding: 8px;
+    cursor: pointer;
+  }
+  .settings-group button:hover { border-color: var(--accent); color: var(--accent); }
+
+  /* Phase 2 observation panel (toggled with V; hidden = clean game) */
+  .obs-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 14px;
+    font-size: 11px;
+    line-height: 1.55;
+  }
+  .obs-row { display: flex; justify-content: space-between; gap: 6px; }
+  .obs-name { color: var(--muted); }
+  .obs-val { color: var(--muted); font-weight: bold; min-width: 1em; text-align: right; }
+  .obs-val[data-v="1"] { color: var(--accent); }
+  .obs-vector { margin-top: 6px; font-size: 11px; color: var(--ink); word-break: break-all; }
+  #obs-panel[hidden] { display: none; }
+
+  /* Phase 3: AI preview banner (in-flow above the board, so it never
+     covers the game) + collapsible brain panel. */
+  .board-col { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+  #ai-banner {
+    flex-shrink: 0;
+    text-align: center;
+    font-size: 11px;
+    letter-spacing: 2px;
+    color: var(--gold);
+    background: rgba(20, 26, 38, .92);
+    border: 2px solid var(--line);
+    border-radius: 6px;
+    padding: 4px 6px;
+    margin-bottom: 6px;
+  }
+  #ai-banner[hidden] { display: none; }
+  .toolbar button.on { border-color: var(--accent); color: var(--accent); background: #24402c; }
+  .toolbar button:disabled { opacity: .45; cursor: wait; }
+  .brain-head { display: flex; align-items: center; gap: 8px; }
+  .brain-head h3 { margin: 0; margin-right: auto; }
+  .brain-arch { color: var(--gold); font-size: 11px; font-weight: bold; letter-spacing: 1px; }
+  #brain-toggle, #debug-toggle {
+    font: inherit; font-size: 12px; line-height: 1;
+    background: var(--panel); color: var(--ink);
+    border: 2px solid var(--line); border-radius: 5px;
+    width: 24px; height: 22px; cursor: pointer; padding: 0;
+  }
+  #brain-toggle:hover, #debug-toggle:hover { border-color: var(--accent); color: var(--accent); }
+  #debug-panel #debug-panel-body[hidden] { display: none; }
+  .viz-source { display: flex; gap: 6px; align-items: center; font-size: 10px; color: var(--muted); margin: 2px 0 4px; flex-shrink: 0; }
+  .viz-source button {
+    font: inherit; font-size: 10px; font-weight: bold; padding: 4px 8px;
+    background: var(--panel); color: var(--muted);
+    border: 2px solid var(--line); border-radius: 6px; cursor: pointer;
+  }
+  .viz-source button.on { color: var(--accent); border-color: var(--accent); background: #24402c; }
+  .train-status { color: var(--gold); font-size: 10px; font-weight: bold; letter-spacing: 1px; }
+  .train-stats {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px;
+    font-size: 11px; color: var(--muted); margin: 4px 0 8px;
+  }
+  .train-stats b { color: var(--ink); float: right; }
+  .train-controls { display: flex; flex-wrap: wrap; gap: 6px; }
+  .train-controls button {
+    flex: 1 1 30%; font: inherit; font-size: 11px; font-weight: bold; letter-spacing: 0.5px;
+    padding: 6px 4px; background: var(--panel-2); color: var(--ink);
+    border: 2px solid var(--line); border-radius: 6px; cursor: pointer;
+  }
+  .train-controls button:hover { border-color: var(--accent); color: var(--accent); }
+  #train-toggle.on { border-color: var(--accent); color: var(--accent); background: #24402c; }
+  .train-speed { display: flex; gap: 6px; align-items: center; margin-top: 6px; font-size: 10px; color: var(--muted); }
+  .train-speed button {
+    font: inherit; font-size: 11px; font-weight: bold; padding: 3px 10px;
+    background: var(--panel-2); color: var(--muted);
+    border: 2px solid var(--line); border-radius: 20px; cursor: pointer;
+  }
+  .train-speed button.on { color: var(--accent); border-color: var(--accent); }
+  #train-note { color: var(--gold); }
+  #brain-body[hidden] { display: none; }
+  .brain-status { margin: 6px 0 8px; font-size: 10px; letter-spacing: 2px; color: var(--gold); }
+  .brain-layer { margin: 5px 0; }
+  .brain-layer-name { display: block; font-size: 9px; letter-spacing: 2px; color: var(--muted); margin-bottom: 3px; }
+  /* Real network canvas: all 2,848 weighted connections drawn from
+     the live model weights (single canvas, no per-line DOM). */
+  .nn-wrap { position: relative; flex: 1 1 180px; min-height: 110px; margin: 4px 0 2px; }
+  #brain-panel.expanded .nn-wrap { min-height: 180px; }
+  #nn-canvas { display: block; width: 100%; height: 100%; cursor: crosshair; }
+  #nn-tooltip {
+    position: absolute; z-index: 5; pointer-events: none;
+    background: rgba(10, 14, 22, .94); border: 1px solid var(--accent);
+    border-radius: 6px; padding: 6px 8px; font-size: 11px; line-height: 1.5;
+    color: var(--ink); max-width: 240px;
+  }
+  #nn-tooltip[hidden] { display: none; }
+  .nn-legend { display: flex; flex-wrap: wrap; gap: 3px 12px; font-size: 10px; color: var(--muted); margin: 2px 0 8px; }
+  .nn-legend .lg { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 4px; }
+  .lg-pos { background: #52ffa8; }
+  .lg-neg { background: #ff6b6b; }
+  .lg-dot { width: 8px !important; height: 8px !important; border-radius: 50%; background: #52ffa8; }
+  .lg-sel { width: 8px !important; height: 8px !important; border-radius: 50%; background: #12351a; box-shadow: 0 0 0 2px #ffffff; }
+  .ep-graph-title { font-size: 10px; letter-spacing: 2px; color: var(--muted); margin: 6px 0 4px; }
+  #ep-graph { display: block; width: 100%; flex: 0 1 110px; min-height: 54px; background: rgba(10, 14, 22, .45); border: 1px solid var(--line); border-radius: 6px; }
+  #brain-panel.expanded #ep-graph { flex-basis: 140px; }
+  #brain-dev { margin-top: 8px; }
+  #brain-dev summary { cursor: pointer; font-size: 11px; letter-spacing: 2px; color: var(--muted); }
+  #brain-dev summary:hover { color: var(--accent); }
+  .dev-body { word-break: break-all; font-size: 10px; margin-top: 6px; }
+  #brain-expand {
+    font: inherit; font-size: 12px; line-height: 1;
+    background: var(--panel); color: var(--ink);
+    border: 2px solid var(--line); border-radius: 5px;
+    width: 26px; height: 22px; cursor: pointer; padding: 0;
+  }
+  #brain-expand:hover { border-color: var(--accent); color: var(--accent); }
+  #brain-panel.expanded {
+    position: fixed; inset: 10px; z-index: 90;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  /* Phase 5 Arena Test Center (overlay; game layout underneath untouched) */
+  .arena-modal {
+    position: fixed; inset: 10px; z-index: 95;
+    display: flex; flex-direction: column;
+    background: var(--panel); border: 3px solid var(--line); border-radius: 12px;
+    box-shadow: 0 24px 70px rgba(0,0,0,.65); padding: 14px;
+  }
+  .arena-modal[hidden] { display: none; }
+  .arena-modal-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .arena-modal-head h2 { margin: 0; font-size: clamp(15px, 2.6vh, 21px); letter-spacing: 3px; color: var(--accent); }
+  #arena-status { color: var(--muted); font-size: 11px; flex: 1; min-width: 200px; }
+  #arena-close {
+    font: inherit; font-size: 14px; line-height: 1; width: 30px; height: 28px;
+    background: var(--panel-2); color: var(--ink);
+    border: 2px solid var(--line); border-radius: 6px; cursor: pointer;
+  }
+  #arena-close:hover { border-color: var(--danger); color: var(--danger); }
+  #arena-cards {
+    flex: 1; min-height: 0; overflow-y: auto;
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
+    gap: 10px; margin: 12px 0; align-content: start;
+  }
+  .arena-card { background: var(--panel-2); border: 2px solid var(--line); border-radius: 8px; padding: 8px; }
+  .arena-card h4 { margin: 0; font-size: 12px; letter-spacing: 0.5px; }
+  .arena-diff { font-size: 9px; color: var(--gold); letter-spacing: 2px; }
+  .arena-card canvas { display: block; margin: 6px auto; background: #6f9a3a; border: 1px solid #0b0f16; }
+  .arena-stats { font-size: 10px; color: var(--muted); line-height: 1.5; min-height: 30px; }
+  .arena-stats b { color: var(--ink); }
+  .arena-card .row { display: flex; gap: 6px; margin-top: 6px; }
+  .arena-card button {
+    flex: 1; font: inherit; font-size: 10px; font-weight: bold; padding: 5px 4px;
+    background: var(--panel); color: var(--ink);
+    border: 2px solid var(--line); border-radius: 6px; cursor: pointer;
+  }
+  .arena-card button:hover { border-color: var(--accent); color: var(--accent); }
+  .arena-card button:disabled { opacity: .4; cursor: default; }
+  .arena-foot { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 10px; }
+  .arena-foot button {
+    font: inherit; font-weight: bold; font-size: 12px; padding: 8px 14px;
+    background: var(--panel-2); color: var(--ink);
+    border: 2px solid var(--line); border-radius: 6px; cursor: pointer;
+  }
+  #arena-run-all { border-color: var(--accent); color: var(--accent); }
+  #arena-progress { color: var(--gold); font-size: 11px; }
+  #arena-chart { width: 100%; height: 92px; margin-top: 10px; background: rgba(10,14,22,.45); border: 1px solid var(--line); border-radius: 6px; }
+  #arena-aggregate { font-size: 11px; color: var(--muted); margin-top: 6px; line-height: 1.6; }
+  #replay-chip {
+    position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 20;
+    background: rgba(10,14,22,.92); border: 2px solid var(--gold); color: var(--gold);
+    border-radius: 6px; padding: 4px 10px; font-size: 11px;
+    display: flex; gap: 10px; align-items: center;
+  }
+  #replay-chip[hidden] { display: none; }
+  #replay-chip button {
+    font: inherit; font-size: 10px; font-weight: bold;
+    background: var(--panel-2); color: var(--ink);
+    border: 1px solid var(--line); border-radius: 4px; cursor: pointer; padding: 2px 8px;
+  }
+  .brain-line { font-size: 11px; margin-top: 5px; color: var(--muted); }
+  .brain-line span { color: var(--ink); font-weight: bold; }
+  /* Brain panel is the flexible element: it shrinks and scrolls
+     internally at short heights so DEBUG/OBSERVATION panels (sized
+     by content above it) are never clipped. */
+  #brain-panel { display: flex; flex-direction: column; min-height: 0; }
+  /* No internal scrolling anywhere in the brain panel: the body is a
+     flex column whose flexible children (network canvas, graph)
+     shrink to the available height. Overflow is hidden only as a
+     flex-minimum safety net; tabs (short heights) and the expand
+     view keep every piece of information reachable. */
+  #brain-body { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; overflow: hidden; }
+  .brain-status, .brain-fresh, .nn-legend, .ep-graph-title { flex-shrink: 0; }
+  .brain-tabs { display: none; }
+  .brain-tabpane { display: contents; }
+  #brain-dev { flex-shrink: 0; }
+  .brain-lines { display: none; }
+  .brain-fresh { margin: 0 0 6px; font-size: 10px; letter-spacing: 1px; color: var(--accent); }
+  .brain-line .brain-lab { color: var(--muted); font-weight: normal; }
+
+  /* Short windows: drop the least important text so the board keeps
+     as much room as possible (still no scrolling). */
+  @media (max-height: 760px) {
+    .subtitle, footer { display: none; }
+    h1 { font-size: 20px; }
+    .panel { line-height: 1.4; padding: 6px 9px; }
+    /* Compact sidebar at short heights: one-row toolbar, two-column
+       DEBUG STATE (same information, half the height). */
+    .toolbar button { flex: 1 1 70px; padding: 5px 4px; font-size: 11px; }
+    #debug-panel .debug-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 10px; font-size: 11px; }
+    .nn-legend { font-size: 9px; gap: 2px 8px; margin: 2px 0 4px; }
+    .brain-status { margin: 4px 0 2px; }
+    .brain-fresh { margin: 0 0 4px; }
+    /* Brain tabs at short heights: network / graph / data each get
+       the full panel height in turn — nothing scrolls. */
+    .brain-tabs { display: flex; gap: 6px; margin: 4px 0 6px; flex-shrink: 0; }
+    .brain-tabs button {
+      flex: 1; font: inherit; font-size: 10px; font-weight: bold; letter-spacing: 1px;
+      padding: 5px 4px; background: var(--panel); color: var(--muted);
+      border: 2px solid var(--line); border-radius: 6px; cursor: pointer;
+    }
+    .brain-tabs button.on { color: var(--accent); border-color: var(--accent); background: #24402c; }
+    .brain-tabpane { display: none; }
+    .brain-tabpane.active { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+    .brain-tabpane[data-pane="graph"] #ep-graph { flex: 1 1 auto; min-height: 80px; }
+    .brain-tabpane[data-pane="data"] #brain-dev { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
+    .brain-tabpane[data-pane="data"] .dev-body { overflow-y: auto; min-height: 0; }
+    .nn-wrap { min-height: 40px; }
+    .viz-source button { padding: 2px 6px; font-size: 9px; }
+    .viz-source { margin: 0 0 2px; }
+    .brain-tabs button { padding: 3px 4px; }
+    .brain-tabs { margin: 2px 0 4px; }
+    .brain-fresh { font-size: 9px; }
+    .nn-legend { display: none; } /* legend is drawn on the canvas at short heights */
+    .train-stats { grid-template-columns: repeat(5, 1fr); font-size: 9px; gap: 1px 6px; margin: 2px 0 6px; }
+    body .train-controls button { flex: 1 1 0; padding: 4px 2px; font-size: 9px; }
+    .brain-status { display: none; } /* duplicated by AI banner + freshness line */
+  }
+
+  /* Wide windows: board on the left at full height, HUD / buttons /
+     panels stacked in a side column. The board then sizes to the
+     window height instead of what's left under the panels. */
+  .hud { grid-area: hud; }
+  .board-col { grid-area: board; }
+  .toolbar { grid-area: toolbar; }
+  .panels { grid-area: panels; }
+  .dpad { grid-area: dpad; }
+  #brain-panel { grid-area: brain; }
+  #training-panel { grid-area: train; }
+  @media (min-width: 700px) {
+    .cabinet {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 300px;
+      grid-template-rows: auto auto auto auto minmax(0, 1fr) auto;
+      grid-template-areas:
+        "board hud"
+        "board toolbar"
+        "board panels"
+        "board dpad"
+        "board brain"
+        "board train";
+      column-gap: 14px;
+      row-gap: 8px;
+      width: min(100%, 1020px);
+    }
+    .hud, .toolbar, .panels, .dpad { margin: 0; }
+    /* Single compact HUD row in the side column (saves a full row
+       vs. wrapping, which keeps the panels fully visible when the
+       window is short). */
+    .hud { flex-wrap: nowrap; }
+    .stat { flex: 1 1 0; padding: 4px 4px 5px; }
+    .stat .label { font-size: 9px; }
+    .stat .value { font-size: 19px; }
+    .panels {
+      flex-direction: column;
+      flex-wrap: nowrap;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .panel { flex: 0 1 auto; }
+    .dpad { justify-self: center; }
+  }
+
+  /* Mid-width windows with settings open: stack the cabinet in one
+     column so the board keeps a sane size next to the docked panel
+     (instead of squeezing the two-column board area). */
+  @media (min-width: 700px) and (max-width: 1099px) {
+    body.settings-open .cabinet {
+      display: flex;
+      flex-direction: column;
+    }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>SNAKE</h1>
+  <div class="subtitle">PHASE 1 &middot; THE WORLD &middot; 20 &times; 20</div>
+</header>
+
+<main class="cabinet">
+  <div class="hud">
+    <div class="stat">
+      <div class="label">SCORE</div>
+      <div class="value" id="score-value">0</div>
+    </div>
+    <div class="stat">
+      <div class="label">LENGTH</div>
+      <div class="value" id="length-value">3</div>
+    </div>
+    <div class="stat">
+      <div class="label">BEST</div>
+      <div class="value" id="best-value">0</div>
+    </div>
+  </div>
+
+  <div class="board-col">
+    <div id="ai-banner" hidden>UNTRAINED AI — INFERENCE ONLY</div>
+    <div class="board-stage">
+      <div class="board-wrap">
+        <canvas id="game" width="640" height="640" aria-label="Snake game board, 20 by 20 grid"></canvas>
+        <div class="overlay" id="overlay">
+          <h2 id="overlay-title">READY</h2>
+          <p id="overlay-text">Press Enter or an arrow key to start.</p>
+          <button id="overlay-btn" type="button">START</button>
+        </div>
+        <div id="replay-chip" hidden><span id="replay-label">REPLAY</span><button id="replay-stop" type="button">STOP REPLAY</button></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toolbar">
+    <button id="pause-btn" type="button">PAUSE (Space)</button>
+    <button id="restart-btn" type="button">RESTART (R)</button>
+    <button id="ai-btn" type="button" disabled>AI PREVIEW...</button>
+    <button id="arena-open-btn" type="button">ARENA TESTS</button>
+  </div>
+
+  <div class="panels">
+    <section class="panel" id="debug-panel" aria-label="Debug state">
+      <div class="brain-head">
+        <h3>DEBUG STATE</h3>
+        <button id="debug-toggle" type="button" aria-expanded="true" aria-controls="debug-panel-body" title="Collapse debug panel">&#9662;</button>
+      </div>
+      <div class="debug-grid" id="debug-panel-body">
+        <div>state&nbsp;&nbsp;&nbsp;<span class="debug-value" id="state-value" data-state="ready">ready</span></div>
+        <div>head&nbsp;&nbsp;&nbsp;&nbsp;<span class="debug-value" id="head-value">(10,10)</span></div>
+        <div>dir&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span class="debug-value" id="dir-value">right</span></div>
+        <div>apple&nbsp;&nbsp;&nbsp;<span class="debug-value" id="apple-value">—</span></div>
+        <div>tick&nbsp;&nbsp;&nbsp;&nbsp;<span class="debug-value" id="tick-value">0</span></div>
+        <div>queued&nbsp;<span class="debug-value" id="queue-value">—</span></div>
+      </div>
+    </section>
+    <section class="panel" id="obs-panel" aria-label="Observation" hidden>
+      <h3>OBSERVATION [V]</h3>
+      <div class="obs-grid" id="obs-values"></div>
+      <div class="obs-vector" id="obs-vector">[—]</div>
+    </section>
+  </div>
+
+  <section class="panel" id="brain-panel" aria-label="AI brain">
+    <div class="brain-head">
+      <h3>AI BRAIN</h3>
+      <span class="brain-arch">11 → 64 → 32 → 3</span>
+      <button id="brain-expand" type="button" aria-expanded="false" title="Expand network view">&#10530;</button>
+      <button id="brain-toggle" type="button" aria-expanded="true" aria-controls="brain-body" title="Collapse brain panel">&#9662;</button>
+    </div>
+    <div id="brain-body">
+      <div class="brain-status">UNTRAINED AI — INFERENCE ONLY</div>
+      <div class="brain-fresh" id="brain-fresh">MODEL LOADING…</div>
+      <div class="viz-source">
+        <span>VIEW:</span>
+        <button type="button" id="viz-online" class="on">ONLINE BRAIN</button>
+        <button type="button" id="viz-target">TARGET BRAIN</button>
+      </div>
+      <div class="brain-tabs" role="tablist" aria-label="Brain view">
+        <button type="button" data-tab="network" class="on">NETWORK</button>
+        <button type="button" data-tab="graph">GRAPH</button>
+        <button type="button" data-tab="data">DATA</button>
+      </div>
+      <div class="brain-tabpane active" data-pane="network">
+        <div class="nn-wrap" id="nn-wrap">
+          <canvas id="nn-canvas" aria-label="Neural network visualization: 11 inputs, 64 and 32 hidden neurons, 3 outputs, all 2848 weighted connections"></canvas>
+          <div id="nn-tooltip" hidden></div>
+        </div>
+        <div class="nn-legend">
+          <span><i class="lg lg-pos"></i>positive weight</span>
+          <span><i class="lg lg-neg"></i>negative weight</span>
+          <span>opacity ∝ |weight|</span>
+          <span><i class="lg lg-dot"></i>brightness = activation</span>
+          <span><i class="lg lg-sel"></i>selected action</span>
+        </div>
+      </div>
+      <div class="brain-tabpane" data-pane="graph">
+        <div class="ep-graph-title">EPISODE SUCCESS / FAILURE RATE <span id="ep-graph-count"></span></div>
+        <canvas id="ep-graph" aria-label="Success and failure rate over completed AI episodes"></canvas>
+      </div>
+      <div class="brain-tabpane" data-pane="data">
+      <details id="brain-dev">
+        <summary>DEVELOPER DETAILS</summary>
+        <div class="dev-body">
+          <div class="brain-line">INPUTS <span id="dev-inputs">[—]</span></div>
+          <div class="brain-line">HIDDEN 1 (64) <span id="dev-h1">—</span></div>
+          <div class="brain-line">HIDDEN 2 (32) <span id="dev-h2">—</span></div>
+          <div class="brain-line">SCORES <span id="dev-scores">—</span></div>
+          <div class="brain-line">ACTION <span id="dev-action">—</span></div>
+          <div class="brain-line">WEIGHTS <span id="dev-stats">—</span></div>
+          <div class="brain-line">INFERENCE <span id="dev-status">—</span></div>
+        </div>
+      </details>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" id="training-panel" aria-label="Training">
+    <div class="brain-head">
+      <h3>TRAINING — DQN</h3>
+      <span id="train-status" class="train-status">NO TRAINING DATA YET</span>
+    </div>
+    <div class="train-stats">
+      <div>EPISODES <b id="st-episodes">0</b></div>
+      <div>SUCCESS <b id="st-success">—</b></div>
+      <div>FAILURE <b id="st-failure">—</b></div>
+      <div>AVG APPLES <b id="st-avg">—</b></div>
+      <div>BEST <b id="st-best">0</b></div>
+      <div>EPSILON <b id="st-epsilon">1.000</b></div>
+      <div>REPLAY <b id="st-buffer">0 / 10000</b></div>
+      <div>GRAD UPDATES <b id="st-updates">0</b></div>
+      <div>LOSS <b id="st-loss">—</b></div>
+      <div>SYNC IN <b id="st-sync">—</b></div>
+    </div>
+    <div class="train-controls">
+      <button type="button" id="train-toggle">START TRAINING</button>
+      <button type="button" id="train-stop">STOP</button>
+      <button type="button" id="train-reset">RESET</button>
+      <button type="button" id="train-save">SAVE BRAIN</button>
+      <button type="button" id="train-load">LOAD BRAIN</button>
+    </div>
+    <div class="train-speed" role="group" aria-label="Training speed">
+      <button type="button" data-speed="1" class="on">1x</button>
+      <button type="button" data-speed="5">5x</button>
+      <button type="button" data-speed="20">20x</button>
+      <span id="train-note"></span>
+    </div>
+  </section>
+
+  <div class="dpad" aria-label="Touch controls">
+    <button type="button" class="up" data-dir="up">&uarr;</button>
+    <button type="button" class="left" data-dir="left">&larr;</button>
+    <button type="button" class="right" data-dir="right">&rarr;</button>
+    <button type="button" class="down" data-dir="down">&darr;</button>
+  </div>
+</main>
+
+<footer>
+  Original pixel art drawn in code <span class="dot">&middot;</span> no external assets
+  <span class="dot">&middot;</span> rules in <b>snake.js</b> <span class="dot">&middot;</span> tests: <b>node test_snake.js</b>
+</footer>
+
+<!-- Phase 5: AI Intelligence Test Center (evaluation only — never trains) -->
+<div id="arena-modal" class="arena-modal" role="dialog" aria-label="AI Intelligence Test Center" hidden>
+  <div class="arena-modal-head">
+    <h2>AI INTELLIGENCE TEST CENTER</h2>
+    <span id="arena-status">Greedy evaluation (ε=0) · 100 episodes per arena · no training during tests</span>
+    <button id="arena-close" type="button" aria-label="Close test center">✕</button>
+  </div>
+  <div id="arena-cards"></div>
+  <canvas id="arena-chart" aria-label="Success rate by arena"></canvas>
+  <div id="arena-aggregate"></div>
+  <div class="arena-foot">
+    <button id="arena-run-all" type="button">RUN ALL TESTS (1000 EPISODES)</button>
+    <button id="arena-stop" type="button" disabled>STOP</button>
+    <span id="arena-progress"></span>
+  </div>
+</div>
+
+<!-- Settings: small gear button (top-left corner) + docked panel holding
+     the controls reference and the SFX toggle. -->
+<button id="settings-btn" type="button" aria-label="Settings" aria-expanded="false" aria-controls="settings-panel" title="Settings">&#9881;</button>
+<div id="settings-panel" class="settings-panel" role="dialog" aria-label="Settings" hidden>
+  <h3 class="settings-title">SETTINGS</h3>
+  <div class="settings-group">
+    <h4>CONTROLS</h4>
+    <kbd>&uarr;</kbd><kbd>&darr;</kbd><kbd>&larr;</kbd><kbd>&rarr;</kbd> / <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> steer<br>
+    <kbd>Space</kbd> / <kbd>P</kbd> pause &amp; resume<br>
+    <kbd>Enter</kbd> start / retry &nbsp; <kbd>R</kbd> restart<br>
+    <kbd>.</kbd> single-step while paused (debug)<br>
+    <kbd>G</kbd> grid/debug &nbsp; <kbd>B</kbd> effects<br>
+    <kbd>V</kbd> observation mode &nbsp; <kbd>Esc</kbd> close settings
+  </div>
+  <div class="settings-group">
+    <h4>AUDIO</h4>
+    <button id="sfx-btn" type="button">SFX: ON</button>
+  </div>
+</div>
+
+<script src="snake.js"></script>
+<script src="observation.js"></script>
+<script src="node_modules/@tensorflow/tfjs/dist/tf.min.js"></script>
+<script src="brain.js"></script>
+<script src="training.js"></script>
+<script src="arenas.js"></script>
+<script>
+(function () {
+  'use strict';
+  var S = window.SnakeLogic;
+  var W = S.WIDTH, H = S.HEIGHT;
+  var CELL = 32;            // display px per cell (16 art px x 2)
+  var ART = 16;             // art pixels per cell
+
+  /* ------------------------------------------------------------------
+     Original pixel-art sprites, generated in code (no external assets).
+     Each sprite is a 16x16 grid of palette colours, painted to an
+     offscreen canvas and drawn scaled x2 with smoothing off.
+  ------------------------------------------------------------------ */
+  function gridToCanvas(fn) {
+    var c = document.createElement('canvas');
+    c.width = ART; c.height = ART;
+    var ctx = c.getContext('2d');
+    for (var y = 0; y < ART; y++) {
+      for (var x = 0; x < ART; x++) {
+        var col = fn(x, y);
+        if (col) { ctx.fillStyle = col; ctx.fillRect(x, y, 1, 1); }
+      }
+    }
+    return c;
+  }
+
+  // Grass tiles (checker pair, a few subtle blade tufts — low contrast
+  // so the texture stays quiet under the snake)
+  var BLADES_A = { '2,4': 1, '9,11': 1, '13,6': 1, '6,13': 1 };
+  var BLADES_B = { '4,9': 1, '11,3': 1, '14,13': 1, '8,7': 1 };
+  function grassSprite(base, dark, light, blades) {
+    return gridToCanvas(function (x, y) {
+      var k = x + ',' + y;
+      if (blades[k]) return dark;
+      if (blades[x + ',' + (y + 1)]) return light;
+      return base;
+    });
+  }
+  var grassA = grassSprite('#9cc45e', '#87b04d', '#acd06e', BLADES_A);
+  var grassB = grassSprite('#8db84f', '#7ca646', '#9cc063', BLADES_B);
+
+  // Brick wall tile
+  var wallSprite = gridToCanvas(function (x, y) {
+    var band = Math.floor(y / 4);
+    var rowInBand = y % 4;
+    if (rowInBand === 3) return '#4a3220'; // mortar line
+    var joints = (band % 2 === 0) ? [7, 15] : [3, 11];
+    if (joints.indexOf(x) >= 0) return '#4a3220';
+    var base = (band % 2 === 0) ? '#b0885a' : '#a37c50';
+    if (rowInBand === 0) return '#c9a26e'; // top highlight
+    if (rowInBand === 2) return '#8a683f'; // bottom shade
+    return base;
+  });
+
+  // Internal obstacle tile (Phase 5 arenas): gray stone, distinct
+  // from the wooden border wall so arenas read instantly.
+  var obstacleSprite = gridToCanvas(function (x, y) {
+    var band = Math.floor(y / 4);
+    var rowInBand = y % 4;
+    if (rowInBand === 3) return '#39414d'; // mortar
+    var joints = (band % 2 === 0) ? [7, 15] : [3, 11];
+    if (joints.indexOf(x) >= 0) return '#39414d';
+    if ((x === 3 && y === 5) || (x === 4 && y === 6) || (x === 10 && y === 11) || (x === 11 && y === 12)) return '#2e3540'; // cracks
+    if (rowInBand === 0) return '#7d8898';
+    if (rowInBand === 2) return '#4a545f';
+    return '#5a6472';
+  });
+
+  // Snake body segment (two alternating shades)
+  function bodySprite(main, light, dark) {
+    return gridToCanvas(function (x, y) {
+      var border = x === 0 || y === 0 || x === ART - 1 || y === ART - 1;
+      if (border) return '#1d4028';
+      if (y === 1 || y === ART - 2) return dark;
+      if (y === 2 && x >= 2 && x <= 13) return light;          // back highlight
+      if (y >= 12 && y <= 13 && x >= 3 && x <= 12) return '#d9edb5'; // belly
+      if ((x === 4 && y === 6) || (x === 11 && y === 9)) return dark; // spots
+      return main;
+    });
+  }
+  var bodyA = bodySprite('#43aa4f', '#74c365', '#2e7d3a');
+  var bodyB = bodySprite('#3da047', '#6ab85d', '#287035');
+
+  // Snake head, authored facing right, then rotated per direction.
+  // Distinct from the body: lighter lime base, cream snout, big 3x3
+  // white eyes with pupils on the front edge (looking where it moves),
+  // and a forked tongue flicking out of the front.
+  var HEAD_RIGHT = gridToCanvas(function (x, y) {
+    // forked tongue sticking out of the front edge
+    if (x === 15 && y >= 6 && y <= 9) return '#e63946';
+    if (x === 14 && (y === 7 || y === 8)) return '#e63946';
+    // eyes (top-down pair) — pupils on the front edge face the travel direction
+    var eyeTop = x >= 9 && x <= 11 && y >= 3 && y <= 5;
+    var eyeBot = x >= 9 && x <= 11 && y >= 10 && y <= 12;
+    if ((x === 11 && y >= 3 && y <= 5) || (x === 11 && y >= 10 && y <= 12)) return '#101010';
+    if (eyeTop || eyeBot) return '#ffffff';
+    var border = x === 0 || y === 0 || x === ART - 1 || y === ART - 1;
+    if (border) return '#1d4028';
+    if (y === 1 || y === ART - 2) return '#4caf38';
+    if ((x === 13 && y === 6) || (x === 13 && y === 9)) return '#1d4028'; // nostrils
+    if (x >= 12 && x <= 13 && y >= 5 && y <= 10) return '#b8ec9a'; // cream snout
+    if (x === 14 && y >= 5 && y <= 10) return '#69b844'; // nose band
+    if (y === 2 && x >= 2 && x <= 8) return '#a5e97f'; // crown highlight
+    if (y >= 12 && y <= 13 && x >= 3 && x <= 8) return '#d9edb5'; // chin
+    return '#7ed957';
+  });
+
+  function rotateCanvas(src, dir) {
+    if (dir === 'right') return src;
+    var c = document.createElement('canvas');
+    c.width = ART; c.height = ART;
+    var ctx = c.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+    ctx.translate(ART / 2, ART / 2);
+    var turns = { down: Math.PI / 2, left: Math.PI, up: -Math.PI / 2 }[dir];
+    ctx.rotate(turns);
+    ctx.drawImage(src, -ART / 2, -ART / 2);
+    return c;
+  }
+  var heads = {
+    right: HEAD_RIGHT,
+    down: rotateCanvas(HEAD_RIGHT, 'down'),
+    left: rotateCanvas(HEAD_RIGHT, 'left'),
+    up: rotateCanvas(HEAD_RIGHT, 'up')
+  };
+
+  // Apple: rounded body with outline + shading, leaf and stem drawn over
+  function appleInside(x, y) {
+    var dx = (x - 7.5) / 6.3, dy = (y - 10) / 5.4;
+    if (dx * dx + dy * dy > 1) return false;
+    if (y <= 5 && x >= 6 && x <= 9) return false; // top notch
+    return true;
+  }
+  var appleSprite = gridToCanvas(function (x, y) {
+    // stem
+    if ((x === 7 && y >= 1 && y <= 3) || (x === 8 && y >= 2 && y <= 3)) return '#8a5a2b';
+    // leaf
+    var leaf = { '3,3': '#40916c', '4,2': '#52b788', '5,2': '#74c69d', '6,2': '#52b788',
+                 '4,3': '#2e7d5b', '5,3': '#40916c', '6,3': '#52b788', '3,4': '#40916c' };
+    if (leaf[x + ',' + y]) return leaf[x + ',' + y];
+    if (!appleInside(x, y)) return null;
+    var outline = !appleInside(x + 1, y) || !appleInside(x - 1, y) ||
+                  !appleInside(x, y + 1) || !appleInside(x, y - 1);
+    if (outline) return '#57151d';
+    if ((x === 4 && y === 7) || (x === 5 && y === 7) || (x === 4 && y === 8)) return '#ffd6dd';
+    if ((x === 5 && y === 6) || (x === 5 && y === 9) || (x === 6 && y === 10)) return '#ff8fa3';
+    if (x >= 11 || y >= 14 || (x >= 10 && y >= 12)) return '#c1273a'; // shade
+    return '#ef233c';
+  });
+
+  /* ---------------------------- Game state ---------------------------- */
+  var canvas = document.getElementById('game');
+  var ctx = canvas.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+
+  var game = S.createGame();
+  var debugGrid = false;
+  var particles = [];
+  var shakeUntil = 0;
+  var timer = null; // logic clock (setInterval); rAF only paints
+
+  /* ------------------------------ Audio ------------------------------
+     Procedural WebAudio sound effects only — no audio files, no music.
+     Eat/death/win/start effects synthesized from oscillators/noise.
+     The context is created/resumed on the first key press or pointer
+     tap (browser autoplay policy). window.SnakeAudio exposes the
+     engine for debugging/QA. The SFX preference persists in
+     localStorage. */
+  var audio = {
+    ctx: null, master: null, sfxBus: null, noiseBuf: null
+  };
+  function loadFlag(key) {
+    try { return window.localStorage.getItem(key) !== '0'; } catch (e) { return true; }
+  }
+  function saveFlag(key, on) {
+    try { window.localStorage.setItem(key, on ? '1' : '0'); } catch (e) {}
+  }
+  var sfxOn = loadFlag('snake-sfx');
+  window.SnakeAudio = audio;
+
+  function ensureAudio() {
+    if (audio.ctx) {
+      if (audio.ctx.state === 'suspended') audio.ctx.resume();
+      return;
+    }
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    var ctx = new AC();
+    audio.ctx = ctx;
+    var comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -18;
+    comp.ratio.value = 6;
+    comp.connect(ctx.destination);
+    audio.master = ctx.createGain();
+    audio.master.gain.value = 0.9;
+    audio.master.connect(comp);
+    audio.sfxBus = ctx.createGain();
+    audio.sfxBus.gain.value = 0.9;
+    audio.sfxBus.connect(audio.master);
+    var len = Math.floor(ctx.sampleRate * 0.5);
+    audio.noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
+    var data = audio.noiseBuf.getChannelData(0);
+    for (var i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+  }
+
+  function midiFreq(m) { return 440 * Math.pow(2, (m - 69) / 12); }
+
+  function tone(dest, type, midi, t, dur, peak) {
+    var ctx = audio.ctx;
+    var osc = ctx.createOscillator();
+    osc.type = type;
+    osc.frequency.value = midiFreq(midi);
+    var g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(Math.max(peak, 0.0002), t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    osc.connect(g);
+    g.connect(dest);
+    osc.start(t);
+    osc.stop(t + dur + 0.02);
+  }
+
+  function noiseHit(dest, t, dur, peak, freq) {
+    var ctx = audio.ctx;
+    var src = ctx.createBufferSource();
+    src.buffer = audio.noiseBuf;
+    src.loop = true;
+    var f = ctx.createBiquadFilter();
+    f.type = 'highpass';
+    f.frequency.value = freq;
+    var g = ctx.createGain();
+    g.gain.setValueAtTime(peak, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f);
+    f.connect(g);
+    g.connect(dest);
+    src.start(t, Math.random() * 0.2);
+    src.stop(t + dur + 0.02);
+  }
+
+  var EAT_SCALE = [72, 74, 76, 79, 81, 84, 88, 91]; // climb as score grows
+  function eatSfx() {
+    if (!sfxOn || !audio.ctx) return;
+    var t = audio.ctx.currentTime;
+    var idx = Math.min(Math.max(game.score - 1, 0), EAT_SCALE.length - 1);
+    tone(audio.sfxBus, 'square', EAT_SCALE[idx], t, 0.09, 0.20);
+    tone(audio.sfxBus, 'square', EAT_SCALE[Math.min(idx + 2, EAT_SCALE.length - 1)], t + 0.06, 0.12, 0.20);
+  }
+
+  function deathSfx() {
+    if (!sfxOn || !audio.ctx) return;
+    var t = audio.ctx.currentTime;
+    noiseHit(audio.sfxBus, t, 0.28, 0.14, 400);
+    var notes = [72, 68, 64, 60, 55];
+    for (var i = 0; i < notes.length; i++) {
+      var last = i === notes.length - 1;
+      var at = t + 0.05 + i * 0.13;
+      var dur = last ? 0.45 : 0.16;
+      tone(audio.sfxBus, 'triangle', notes[i], at, dur, 0.22);
+      tone(audio.sfxBus, 'square', notes[i], at, dur, 0.08);
+    }
+  }
+
+  function winSfx() {
+    if (!sfxOn || !audio.ctx) return;
+    var t = audio.ctx.currentTime;
+    var notes = [72, 76, 79, 84, 88, 91, 96];
+    for (var i = 0; i < notes.length; i++) {
+      tone(audio.sfxBus, 'square', notes[i], t + i * 0.09, 0.18, 0.16);
+    }
+  }
+
+  function startSfx() {
+    if (!sfxOn || !audio.ctx) return;
+    var t = audio.ctx.currentTime;
+    tone(audio.sfxBus, 'square', 72, t, 0.08, 0.15);
+    tone(audio.sfxBus, 'square', 79, t + 0.07, 0.10, 0.15);
+  }
+
+  var sfxBtn = document.getElementById('sfx-btn');
+  function syncAudioButtons() {
+    sfxBtn.textContent = 'SFX: ' + (sfxOn ? 'ON' : 'OFF');
+  }
+  function toggleSfx() {
+    sfxOn = !sfxOn;
+    saveFlag('snake-sfx', sfxOn);
+    syncAudioButtons();
+  }
+
+  var best = 0;
+  try { best = parseInt(window.localStorage.getItem('snake-best') || '0', 10) || 0; } catch (e) { /* private mode */ }
+
+  var el = {
+    score: document.getElementById('score-value'),
+    length: document.getElementById('length-value'),
+    best: document.getElementById('best-value'),
+    state: document.getElementById('state-value'),
+    head: document.getElementById('head-value'),
+    dir: document.getElementById('dir-value'),
+    apple: document.getElementById('apple-value'),
+    tick: document.getElementById('tick-value'),
+    queue: document.getElementById('queue-value'),
+    overlay: document.getElementById('overlay'),
+    overlayTitle: document.getElementById('overlay-title'),
+    overlayText: document.getElementById('overlay-text'),
+    overlayBtn: document.getElementById('overlay-btn'),
+    pauseBtn: document.getElementById('pause-btn'),
+    obsPanel: document.getElementById('obs-panel'),
+    obsVector: document.getElementById('obs-vector'),
+    aiBtn: document.getElementById('ai-btn'),
+    aiBanner: document.getElementById('ai-banner')
+  };
+
+  /* Phase 2 observation debug mode (V). The observation itself is
+     computed by the pure SnakeObservation module from the live game
+     state; this layer only displays it. It never steers the snake. */
+  var Obs = window.SnakeObservation;
+  var obsMode = false;
+  var lastObs = null;
+  var obsRows = {};
+  (function buildObsRows() {
+    var wrap = document.getElementById('obs-values');
+    Obs.NAMES.forEach(function (n) {
+      var row = document.createElement('div');
+      row.className = 'obs-row';
+      var lab = document.createElement('span');
+      lab.className = 'obs-name';
+      lab.textContent = n;
+      var val = document.createElement('span');
+      val.className = 'obs-val';
+      val.setAttribute('data-v', '0');
+      val.textContent = '0';
+      row.appendChild(lab);
+      row.appendChild(val);
+      wrap.appendChild(row);
+      obsRows[n] = val;
+    });
+  })();
+  function updateObsPanel(obs) {
+    if (!obs) return;
+    Obs.NAMES.forEach(function (n) {
+      var s = obsRows[n];
+      if (s) {
+        s.textContent = obs[n];
+        s.setAttribute('data-v', String(obs[n]));
+      }
+    });
+    el.obsVector.textContent = '[' + obs.vector.join(', ') + ']';
+  }
+  function toggleObsMode() {
+    obsMode = !obsMode;
+    el.obsPanel.hidden = !obsMode;
+    if (obsMode) {
+      lastObs = Obs.getObservation(game);
+      updateObsPanel(lastObs);
+    }
+  }
+
+  /* Phase 3 AI preview + brain panel. Inference runs exactly once per
+     logic tick (in onTick / singleStep below) via Brain.decide(), then
+     the chosen heading goes through the normal engine queue. Keyboard
+     steering is ignored while AI mode is on; pause/restart still work.
+     The panel only renders: input dots from the live observation,
+     hidden/output dots from the last actual decision's activations. */
+  var Brain = window.SnakeBrain;
+  var aiMode = false;
+  var brainReady = false;
+  var lastDecision = null;
+  var lastBrainTick = -1;
+  var brainCollapsed = false;
+  /* Real network visualization: ONE canvas renders all 2,848 actual
+     weighted connections (green = positive, red = negative, opacity
+     ∝ |weight|, normalized by the model's max |weight|) plus every
+     neuron colored by the activations of the SAME forward pass that
+     decided (Brain.decide -> predictDetailed). Hover/click hit-testing
+     uses the layout computed at draw time. No DOM per connection. */
+  var nnCanvas = document.getElementById('nn-canvas');
+  var nnCtx = nnCanvas.getContext('2d');
+  var nnTooltip = document.getElementById('nn-tooltip');
+  var vizWeights = null;
+  var vizWeightsSource = 'online';
+  var vizSource = 'online'; // 'online' | 'target' — which network the canvas shows
+  var vizTargetCache = null;
+  var vizLayout = null;
+  var vizSelected = null;
+  var vizHoverNeuron = null;
+  var vizHoverConn = null;
+  var pulseStart = 0;
+  var vizRaf = null;
+  var LAYER_DEFS = [
+    { key: 'in', label: 'Input', count: 11 },
+    { key: 'h1', label: 'Hidden 1', count: 64 },
+    { key: 'h2', label: 'Hidden 2', count: 32 },
+    { key: 'out', label: 'Output', count: 3 }
+  ];
+  function layerLabel(key) {
+    for (var i = 0; i < LAYER_DEFS.length; i++) {
+      if (LAYER_DEFS[i].key === key) return LAYER_DEFS[i].label;
+    }
+    return key;
+  }
+  function fmtNum(v) { return (v >= 0 ? '+' : '') + Number(v).toFixed(4); }
+  function fetchVizWeights(forTarget) {
+    var model = forTarget ? (trainer && trainer.dqn.target) : Brain.getModelIfReady();
+    if (!brainReady || !model) return null;
+    var d = Brain.getWeightsData(model);
+    vizWeightsSource = forTarget ? 'target' : 'online';
+    var all = d.w1.concat(d.w2, d.w3);
+    var mx = 0, sumAbs = 0, mn = Infinity, mxv = -Infinity;
+    all.forEach(function (v) {
+      var a = Math.abs(v);
+      if (a > mx) mx = a;
+      sumAbs += a;
+      if (v < mn) mn = v;
+      if (v > mxv) mxv = v;
+    });
+    vizWeights = {
+      w1: d.w1, w2: d.w2, w3: d.w3, maxAbs: mx || 1,
+      stats: 'connections 2848 · min ' + mn.toFixed(3) + ' · max ' + mxv.toFixed(3) +
+             ' · mean|w| ' + (sumAbs / all.length).toFixed(4)
+    };
+    return vizWeights;
+  }
+  function vizInputs(now) {
+    // Always show the inputs belonging to the displayed forward pass:
+    // after a decision that is lastDecision.observation (the same pass
+    // as the activations/scores on screen); before any decision, live.
+    if (lastDecision) return lastDecision.observation.vector;
+    return ((obsMode && lastObs) ? lastObs : Obs.getObservation(game)).vector;
+  }
+  function computeVizLayout(W, H) {
+    var padX = 30, padTop = 16, padBot = 18;
+    var usable = Math.max(10, H - padTop - padBot);
+    var cols = [padX, W * 0.37, W * 0.66, W - padX];
+    var pos = {}, radii = {};
+    LAYER_DEFS.forEach(function (L, li) {
+      var arr = [];
+      for (var i = 0; i < L.count; i++) {
+        arr.push({ x: cols[li], y: padTop + (usable * i) / Math.max(1, L.count - 1) });
+      }
+      pos[L.key] = arr;
+    });
+    radii.in = Math.max(3.5, Math.min(7, usable / 11 * 0.3));
+    radii.h1 = Math.max(1.6, Math.min(3.4, usable / 64 * 0.42));
+    radii.h2 = Math.max(2, Math.min(4.5, usable / 32 * 0.42));
+    radii.out = Math.max(4, Math.min(8, usable / 11 * 0.34));
+    return { W: W, H: H, cols: cols, pos: pos, radii: radii };
+  }
+  function fitCanvas(cv, ctx2d) {
+    var w = cv.clientWidth, h = cv.clientHeight;
+    if (!w || !h) return null;
+    var dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    var bw = Math.round(w * dpr), bh = Math.round(h * dpr);
+    if (cv.width !== bw || cv.height !== bh) { cv.width = bw; cv.height = bh; }
+    ctx2d.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { w: w, h: h };
+  }
+  function stageBoost(p, stage) {
+    if (!pulseStart || p >= 1) return 1;
+    if (stage === 0) return p < 0.4 ? 1.9 : 0.55;
+    if (stage === 1) return (p >= 0.25 && p < 0.7) ? 1.9 : 0.55;
+    return p >= 0.55 ? 1.9 : 0.55;
+  }
+  function neuronFill(key, idx, acts) {
+    if (key === 'in') return acts.input[idx] ? '#ffd166' : '#3a4a63';
+    var arr = key === 'h1' ? acts.h1 : key === 'h2' ? acts.h2 : acts.out;
+    if (!arr) return '#33415a';
+    var v = arr[idx];
+    if (key === 'out') {
+      var m = 0.001;
+      acts.out.forEach(function (s) { if (Math.abs(s) > m) m = Math.abs(s); });
+      var t = Math.min(1, Math.abs(v) / m);
+      return v >= 0 ? 'rgba(82,255,168,' + (0.3 + 0.7 * t) + ')' : 'rgba(255,107,107,' + (0.3 + 0.7 * t) + ')';
+    }
+    var t2 = Math.min(1, Math.abs(v) / 2);
+    return 'rgba(82,255,168,' + (0.18 + 0.82 * t2) + ')';
+  }
+  function updateBrainPanel(force) {
+    if (brainCollapsed) return;
+    // Freshness labels update even when the tick has not changed
+    // (pause/death/AI-off must relabel retained outputs immediately).
+    var liveNow = (aiMode || trainingActive) && brainReady && game.state === 'playing';
+    var freshText = !brainReady
+      ? 'MODEL LOADING…'
+      : liveNow ? '● LIVE — DECISION APPLIED THIS TICK'
+      : lastDecision ? 'LAST DECISION — NOT CURRENTLY INFERRING'
+      : 'NO DECISION YET — ENABLE AI PREVIEW';
+    document.getElementById('brain-fresh').textContent = freshText;
+    if (!force && game.tick === lastBrainTick) return;
+    lastBrainTick = game.tick;
+    var obs = (obsMode && lastObs) ? lastObs : Obs.getObservation(game);
+    var fmtList = function (arr) { return '[' + arr.join(', ') + ']'; };
+    var fmtScores = function (arr) {
+      return '[' + arr.map(function (v) { return v.toFixed(3); }).join(', ') + ']';
+    };
+    document.getElementById('dev-inputs').textContent = fmtList(lastDecision ? lastDecision.observation.vector : obs.vector);
+    document.getElementById('dev-h1').textContent = lastDecision ? fmtScores(lastDecision.activations.h1) : '—';
+    document.getElementById('dev-h2').textContent = lastDecision ? fmtScores(lastDecision.activations.h2) : '—';
+    document.getElementById('dev-scores').textContent = lastDecision ? fmtScores(lastDecision.scores) : '—';
+    document.getElementById('dev-action').textContent = lastDecision ? Brain.ACTION_NAMES[lastDecision.action] : '—';
+    fetchVizWeights(vizSource === 'target');
+    document.getElementById('dev-stats').textContent = vizWeights ? vizWeights.stats : '—';
+    document.getElementById('dev-status').textContent = freshText;
+    renderNetwork(performance.now());
+  }
+
+  function drawConnections(L, p) {
+    var W = vizWeights;
+    var pairs = [
+      { from: 'in', to: 'h1', w: W.w1, fanIn: 11, fanOut: 64, stage: 0 },
+      { from: 'h1', to: 'h2', w: W.w2, fanIn: 64, fanOut: 32, stage: 1 },
+      { from: 'h2', to: 'out', w: W.w3, fanIn: 32, fanOut: 3, stage: 2 }
+    ];
+    pairs.forEach(function (pr) {
+      var boost = stageBoost(p, pr.stage);
+      var src = L.pos[pr.from], dst = L.pos[pr.to];
+      for (var i = 0; i < pr.fanIn; i++) {
+        var a = src[i];
+        for (var j = 0; j < pr.fanOut; j++) {
+          var wgt = pr.w[i * pr.fanOut + j];
+          var mag = Math.abs(wgt) / W.maxAbs;
+          var alpha = 0.03 + 0.5 * Math.pow(mag, 1.6);
+          var involvesSel = vizSelected &&
+            ((vizSelected.layer === pr.from && vizSelected.index === i) ||
+             (vizSelected.layer === pr.to && vizSelected.index === j));
+          if (vizSelected) alpha *= involvesSel ? 2.2 : 0.16;
+          var isHover = vizHoverConn && vizHoverConn.aLayer === pr.from && vizHoverConn.aIdx === i &&
+                        vizHoverConn.bLayer === pr.to && vizHoverConn.bIdx === j;
+          if (isHover) alpha = 0.95;
+          alpha = Math.min(0.95, alpha * boost);
+          var b = dst[j];
+          nnCtx.strokeStyle = wgt >= 0
+            ? 'rgba(82,255,168,' + alpha.toFixed(3) + ')'
+            : 'rgba(255,107,107,' + alpha.toFixed(3) + ')';
+          nnCtx.lineWidth = (isHover || involvesSel) ? 1.6 : 1;
+          nnCtx.beginPath();
+          nnCtx.moveTo(a.x, a.y);
+          nnCtx.lineTo(b.x, b.y);
+          nnCtx.stroke();
+        }
+      }
+    });
+    if (vizHoverConn) {
+      var hc = vizHoverConn;
+      var pa = L.pos[hc.aLayer][hc.aIdx], pb = L.pos[hc.bLayer][hc.bIdx];
+      nnCtx.strokeStyle = '#ffffff';
+      nnCtx.lineWidth = 2;
+      nnCtx.beginPath();
+      nnCtx.moveTo(pa.x, pa.y);
+      nnCtx.lineTo(pb.x, pb.y);
+      nnCtx.stroke();
+    }
+  }
+
+  // Activations for the currently viewed network (ONLINE from the last
+  // decision's forward pass; TARGET computed on demand from its weights).
+  function currentVizActs(now) {
+    var input = vizInputs(now);
+    if (vizSource === 'target' && trainer && brainReady) {
+      var key = input.join(',');
+      if (!vizTargetCache || vizTargetCache.key !== key) {
+        var det = Brain.predictDetailed(trainer.dqn.target, input);
+        vizTargetCache = { key: key, det: det };
+      }
+      return {
+        input: input, h1: vizTargetCache.det.h1, h2: vizTargetCache.det.h2,
+        out: vizTargetCache.det.scores, action: vizTargetCache.det.action
+      };
+    }
+    return {
+      input: input,
+      h1: lastDecision ? lastDecision.activations.h1 : null,
+      h2: lastDecision ? lastDecision.activations.h2 : null,
+      out: lastDecision ? lastDecision.scores : null,
+      action: lastDecision ? lastDecision.action : null
+    };
+  }
+
+  function renderNetwork(now) {
+    var size = fitCanvas(nnCanvas, nnCtx);
+    if (!size || brainCollapsed) return;
+    fetchVizWeights(vizSource === 'target');
+    var L = computeVizLayout(size.w, size.h);
+    vizLayout = L;
+    var acts = currentVizActs(now);
+    nnCtx.clearRect(0, 0, size.w, size.h);
+    var p = pulseStart ? Math.min(1, (now - pulseStart) / 650) : 1;
+    if (vizWeights) drawConnections(L, p);
+    LAYER_DEFS.forEach(function (LD) {
+      var arr = L.pos[LD.key], r = L.radii[LD.key];
+      for (var i = 0; i < arr.length; i++) {
+        var pt = arr[i];
+        nnCtx.beginPath();
+        nnCtx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+        nnCtx.fillStyle = neuronFill(LD.key, i, acts);
+        nnCtx.fill();
+        nnCtx.strokeStyle = '#0b0f16';
+        nnCtx.lineWidth = 1;
+        nnCtx.stroke();
+      }
+    });
+    function ring(key, idx, color, lw) {
+      if (idx == null) return;
+      var pt = L.pos[key][idx];
+      nnCtx.beginPath();
+      nnCtx.arc(pt.x, pt.y, L.radii[key] + 2.5, 0, Math.PI * 2);
+      nnCtx.strokeStyle = color;
+      nnCtx.lineWidth = lw;
+      nnCtx.stroke();
+    }
+    if (vizHoverNeuron) ring(vizHoverNeuron.layer, vizHoverNeuron.index, '#ffffff', 1.6);
+    if (vizSelected) ring(vizSelected.layer, vizSelected.index, '#ffd166', 2.2);
+    if (acts.action != null) ring('out', acts.action, '#ffffff', 2.2);
+    var letters = ['S', 'L', 'R'];
+    for (var o = 0; o < 3; o++) {
+      var op = L.pos.out[o];
+      nnCtx.fillStyle = '#e8eef7';
+      nnCtx.font = 'bold ' + Math.max(7, L.radii.out) + 'px "Courier New", monospace';
+      nnCtx.textAlign = 'center';
+      nnCtx.textBaseline = 'middle';
+      nnCtx.fillText(letters[o], op.x, op.y + 0.5);
+      if (acts.out) {
+        nnCtx.fillStyle = acts.out[o] >= 0 ? '#52ffa8' : '#ff8a8a';
+        nnCtx.font = '10px "Courier New", monospace';
+        nnCtx.textAlign = 'right';
+        nnCtx.fillText(fmtNum(acts.out[o]), op.x - L.radii.out - 5, op.y);
+      }
+    }
+    LAYER_DEFS.forEach(function (LD, li) {
+      nnCtx.fillStyle = 'rgba(232,238,247,.6)';
+      nnCtx.font = 'bold 9px "Courier New", monospace';
+      nnCtx.textAlign = 'center';
+      nnCtx.fillText(LD.label.toUpperCase(), L.cols[li], size.h - 5);
+    });
+    nnCtx.textBaseline = 'alphabetic';
+    // Canvas legend (skipped on very short canvases where it would
+    // cover the network; the HTML legend covers taller layouts).
+    if (size.h >= 90) {
+    nnCtx.font = '9px "Courier New", monospace';
+    nnCtx.textAlign = 'left';
+    var ly = size.h - 24;
+    nnCtx.fillStyle = 'rgba(10,14,22,.78)';
+    nnCtx.fillRect(2, ly - 9, 196, 24);
+    nnCtx.fillStyle = '#52ffa8'; nnCtx.fillRect(6, ly - 3, 12, 2);
+    nnCtx.fillStyle = '#ff6b6b'; nnCtx.fillRect(6, ly + 4, 12, 2);
+    nnCtx.fillStyle = 'rgba(232,238,247,.85)';
+    nnCtx.fillText('pos/neg weight · opacity∝|w|', 22, ly);
+    nnCtx.beginPath(); nnCtx.arc(10, ly + 11, 3, 0, Math.PI * 2);
+    nnCtx.fillStyle = '#52ffa8'; nnCtx.fill();
+    nnCtx.strokeStyle = '#ffffff'; nnCtx.lineWidth = 1.4;
+    nnCtx.beginPath(); nnCtx.arc(24, ly + 11, 4, 0, Math.PI * 2); nnCtx.stroke();
+    nnCtx.fillStyle = 'rgba(232,238,247,.85)';
+    nnCtx.fillText('brightness=activation · ring=selected', 32, ly + 14);
+    }
+  }
+
+  function startPulse() {
+    pulseStart = performance.now();
+    if (vizRaf) return;
+    var stepFn = function (ts) {
+      renderNetwork(ts);
+      if (ts - pulseStart < 700) {
+        vizRaf = requestAnimationFrame(stepFn);
+      } else {
+        pulseStart = 0;
+        vizRaf = null;
+        renderNetwork(performance.now());
+      }
+    };
+    vizRaf = requestAnimationFrame(stepFn);
+  }
+
+  function pointSegDist(px, py, a, b) {
+    var vx = b.x - a.x, vy = b.y - a.y;
+    var len2 = vx * vx + vy * vy || 1;
+    var t = Math.max(0, Math.min(1, ((px - a.x) * vx + (py - a.y) * vy) / len2));
+    var dx = px - (a.x + vx * t), dy = py - (a.y + vy * t);
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+  function neuronAt(mx, my) {
+    if (!vizLayout) return null;
+    for (var li = 0; li < LAYER_DEFS.length; li++) {
+      var L = LAYER_DEFS[li];
+      var r = vizLayout.radii[L.key] + 3;
+      var arr = vizLayout.pos[L.key];
+      for (var i = 0; i < arr.length; i++) {
+        var dx = arr[i].x - mx, dy = arr[i].y - my;
+        if (dx * dx + dy * dy <= r * r) return { layer: L.key, index: i };
+      }
+    }
+    return null;
+  }
+  function connAt(mx, my) {
+    if (!vizLayout || !vizWeights) return null;
+    var best = null, bestD = 4;
+    var pairs = [
+      ['in', 'h1', vizWeights.w1, 11, 64],
+      ['h1', 'h2', vizWeights.w2, 64, 32],
+      ['h2', 'out', vizWeights.w3, 32, 3]
+    ];
+    pairs.forEach(function (pr) {
+      var A = vizLayout.pos[pr[0]], B = vizLayout.pos[pr[1]];
+      for (var i = 0; i < pr[3]; i++) {
+        for (var j = 0; j < pr[4]; j++) {
+          var d = pointSegDist(mx, my, A[i], B[j]);
+          if (d < bestD) {
+            bestD = d;
+            best = { aLayer: pr[0], aIdx: i, bLayer: pr[1], bIdx: j, weight: pr[2][i * pr[4] + j] };
+          }
+        }
+      }
+    });
+    return best;
+  }
+  function showVizTooltip(mx, my, n) {
+    var acts = currentVizActs(performance.now());
+    function actOf(layer, idx) {
+      if (layer === 'in') return acts.input[idx];
+      var arr = layer === 'h1' ? acts.h1 : layer === 'h2' ? acts.h2 : acts.out;
+      return arr ? arr[idx] : null;
+    }
+    var html = '';
+    if (n) {
+      var v = actOf(n.layer, n.index);
+      html = '<b>' + layerLabel(n.layer) + ' · neuron ' + n.index + '</b><br>activation: ' +
+             (v == null ? '— (no inference yet)' : fmtNum(v));
+    } else if (vizHoverConn) {
+      var c = vizHoverConn;
+      var srcAct = actOf(c.aLayer, c.aIdx);
+      html = '<b>' + layerLabel(c.aLayer) + ' ' + c.aIdx + ' → ' + layerLabel(c.bLayer) + ' ' + c.bIdx + '</b><br>' +
+             'weight: ' + fmtNum(c.weight) + '<br>contribution: ' +
+             (srcAct == null ? '—' : fmtNum(srcAct * c.weight));
+    }
+    if (!html) { nnTooltip.hidden = true; return; }
+    nnTooltip.innerHTML = html;
+    nnTooltip.hidden = false;
+    var wrap = nnCanvas.parentElement;
+    nnTooltip.style.left = Math.max(2, Math.min(mx + 14, wrap.clientWidth - nnTooltip.offsetWidth - 6)) + 'px';
+    nnTooltip.style.top = Math.max(2, Math.min(my + 14, wrap.clientHeight - nnTooltip.offsetHeight - 6)) + 'px';
+  }
+  nnCanvas.addEventListener('mousemove', function (e) {
+    var rect = nnCanvas.getBoundingClientRect();
+    var mx = e.clientX - rect.left, my = e.clientY - rect.top;
+    vizHoverNeuron = neuronAt(mx, my);
+    vizHoverConn = vizHoverNeuron ? null : connAt(mx, my);
+    showVizTooltip(mx, my, vizHoverNeuron);
+    renderNetwork(performance.now());
+  });
+  nnCanvas.addEventListener('mouseleave', function () {
+    vizHoverNeuron = null;
+    vizHoverConn = null;
+    nnTooltip.hidden = true;
+    renderNetwork(performance.now());
+  });
+  nnCanvas.addEventListener('click', function (e) {
+    var rect = nnCanvas.getBoundingClientRect();
+    var n = neuronAt(e.clientX - rect.left, e.clientY - rect.top);
+    vizSelected = (n && vizSelected && vizSelected.layer === n.layer && vizSelected.index === n.index) ? null : n;
+    renderNetwork(performance.now());
+  });
+
+  /* Episode performance graph: real recorded AI-episode results only
+     (apples at death/win while AI preview ran the episode). Phase 4
+     training records through the same recordEpisode() hook. */
+  /* Episode history is owned by the Phase 4 trainer (training.js):
+     only completed TRAINING episodes feed the graph. Keyboard and
+     AI-preview episodes are never recorded. */
+  function drawGraph() {
+    var cv = document.getElementById('ep-graph');
+    var size = fitCanvas(cv, cv.getContext('2d'));
+    if (!size) return;
+    var g = cv.getContext('2d');
+    var w = size.w, h = size.h;
+    g.clearRect(0, 0, w, h);
+    var eps = trainer ? trainer.dqn.episodes : [];
+    var rates = Brain.computeEpisodeRates(eps);
+    var L = 26, R = 6, T = 8, B = 18;
+    var pw = w - L - R, ph = h - T - B;
+    g.font = '9px "Courier New", monospace';
+    g.lineWidth = 1;
+    [0, 50, 100].forEach(function (pct) {
+      var y = T + ph - (pct / 100) * ph;
+      g.strokeStyle = 'rgba(255,255,255,.12)';
+      g.beginPath(); g.moveTo(L, y); g.lineTo(L + pw, y); g.stroke();
+      g.fillStyle = 'rgba(232,238,247,.55)';
+      g.fillText(String(pct), 4, y + 3);
+    });
+    var countEl = document.getElementById('ep-graph-count');
+    if (rates.count === 0) {
+      g.fillStyle = '#ffd166';
+      g.font = 'bold 11px "Courier New", monospace';
+      g.textAlign = 'center';
+      g.fillText('NO TRAINING DATA YET', L + pw / 2, T + ph / 2 + 4);
+      g.textAlign = 'left';
+      countEl.textContent = '';
+      return;
+    }
+    function plot(series, color) {
+      g.strokeStyle = color;
+      g.lineWidth = 1.6;
+      g.beginPath();
+      series.forEach(function (v, i) {
+        var x = L + (series.length === 1 ? pw / 2 : (pw * i) / (series.length - 1));
+        var y = T + ph - (v / 100) * ph;
+        if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
+      });
+      g.stroke();
+    }
+    plot(rates.successRates, '#52ff7a');
+    plot(rates.failureRates, '#ff6b6b');
+    g.fillStyle = '#cfdaf0';
+    g.font = '9px "Courier New", monospace';
+    g.fillText('episodes ' + (rates.startIndex + 1) + '–' + rates.count + ' (latest ' + rates.windowCount + ')', L, h - 5);
+    countEl.textContent = '· n=' + rates.count;
+  }
+  function aiDecideForTick() {
+    lastDecision = Brain.decide(game); // singleton model, created once
+    S.queueDirection(game, lastDecision.direction.x, lastDecision.direction.y);
+    startPulse(); // visual propagation of THIS decision (no weight updates)
+  }
+  function setAiMode(on) {
+    aiMode = on;
+    el.aiBtn.textContent = on ? 'AI PREVIEW: ON' : 'AI PREVIEW';
+    el.aiBtn.classList.toggle('on', on);
+    el.aiBanner.hidden = !on;
+    updateBrainPanel(true);
+  }
+
+  function tickMs() {
+    return Math.max(S.MIN_TICK_MS, S.START_TICK_MS - game.score * 2);
+  }
+
+  function dirName(d) {
+    if (d.x === 1) return 'right';
+    if (d.x === -1) return 'left';
+    if (d.y === -1) return 'up';
+    return 'down';
+  }
+
+  function reset() {
+    if (trainingActive || trainingPaused) {
+      trainingActive = false;
+      trainingPaused = false;
+      trainingLoopId++;
+      updateTrainingPanel();
+    }
+    var rng = game._rng; // keep Math.random default path simple
+    game = S.createGame(rng);
+    particles = [];
+    shakeUntil = 0;
+    lastDecision = null; // previous run's decision is stale after reset
+    lastBrainTick = -1;
+    syncOverlay(); // also stops the logic timer (state is 'ready')
+  }
+
+  function onTick() {
+    if (game.state !== 'playing') return;
+    if (aiMode && brainReady) aiDecideForTick(); // exactly once per tick
+    var appleBefore = game.apple ? { x: game.apple.x, y: game.apple.y } : null;
+    var ev = S.step(game);
+    onStep(ev, appleBefore);
+  }
+
+  // Keep the logic timer in sync with the game state; refresh its
+  // period whenever the speed changes (score grows -> tick shrinks).
+  function syncTimer() {
+    if (game.state === 'playing') {
+      if (!timer) timer = setInterval(onTick, tickMs());
+    } else if (timer) {
+      clearInterval(timer);
+      timer = null;
+    }
+  }
+
+  function spawnParticles(cellX, cellY) {
+    var colors = ['#ef233c', '#ff8fa3', '#ffd6dd', '#74c69d', '#ffffff'];
+    for (var i = 0; i < 12; i++) {
+      var a = Math.random() * Math.PI * 2;
+      var sp = 0.6 + Math.random() * 1.8;
+      particles.push({
+        x: cellX * CELL + CELL / 2, y: cellY * CELL + CELL / 2,
+        vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 0.6,
+        life: 22 + Math.random() * 14,
+        color: colors[i % colors.length]
+      });
+    }
+  }
+
+  function onStep(ev, appleBefore) {
+    if (ev.won) winSfx();
+    else if (ev.ate) eatSfx();
+    if (ev.died) deathSfx();
+    if (ev.ate && appleBefore) {
+      spawnParticles(appleBefore.x, appleBefore.y);
+      if (game.score > best) {
+        best = game.score;
+        try { window.localStorage.setItem('snake-best', String(best)); } catch (e) {}
+      }
+      if (el.score.animate) {
+        el.score.animate(
+          [{ transform: 'scale(1.45)' }, { transform: 'scale(1)' }],
+          { duration: 180, easing: 'ease-out' }
+        );
+      }
+    }
+    if (ev.died) shakeUntil = performance.now() + 260;
+    if (ev.ate && game.state === 'playing' && timer) {
+      clearInterval(timer);
+      timer = setInterval(onTick, tickMs()); // apply new speed
+    }
+    syncOverlay();
+  }
+
+  function syncOverlay() {
+    syncHud(); // instant feedback even before the next animation frame
+    syncTimer();
+    var st = game.state;
+    el.overlay.dataset.state = st;
+    el.pauseBtn.textContent = (st === 'paused') ? 'RESUME (Space)' : 'PAUSE (Space)';
+    if (st === 'playing') { el.overlay.hidden = true; return; }
+    el.overlay.hidden = false;
+    if (st === 'ready') {
+      el.overlayTitle.textContent = 'READY';
+      el.overlayText.innerHTML = 'Press <b>Enter</b> or an arrow key to start.<br>Steer with arrows / WASD. Don\u2019t hit the walls \u2014 or yourself.';
+      el.overlayBtn.textContent = 'START';
+    } else if (st === 'paused') {
+      el.overlayTitle.textContent = 'PAUSED';
+      el.overlayText.innerHTML = 'Press <b>Space</b> to resume.<br>Press <b>.</b> to advance one cell (debug step).';
+      el.overlayBtn.textContent = 'RESUME';
+    } else if (st === 'won') {
+      el.overlayTitle.textContent = 'YOU WIN!';
+      el.overlayText.innerHTML = 'Board cleared \u2014 every cell filled.<br><span class="final-score">Score: ' + game.score + '</span>';
+      el.overlayBtn.textContent = 'PLAY AGAIN';
+    } else { // gameover
+      el.overlayTitle.textContent = 'GAME OVER';
+      var why = (game.reason === 'wall') ? 'You hit the wall.' : 'You bit yourself.';
+      el.overlayText.innerHTML = why + '<br><span class="final-score">Score: ' + game.score +
+        ' &middot; Length: ' + game.snake.length + '</span>';
+      el.overlayBtn.textContent = 'RETRY';
+    }
+  }
+
+  function syncHud() {
+    el.score.textContent = game.score;
+    el.length.textContent = game.snake.length;
+    el.best.textContent = best;
+    el.state.textContent = game.state;
+    el.state.dataset.state = game.state;
+    var head = game.snake[0];
+    el.head.textContent = '(' + head.x + ',' + head.y + ')';
+    el.dir.textContent = dirName(game.direction);
+    el.apple.textContent = game.apple ? '(' + game.apple.x + ',' + game.apple.y + ')' : '—';
+    el.tick.textContent = game.tick;
+    el.queue.textContent = game.pending.length
+      ? game.pending.map(dirName).join(' → ')
+      : '—';
+    if (obsMode && lastObs) updateObsPanel(lastObs);
+    updateBrainPanel(false);
+  }
+
+  /* ------------------------------ Drawing ------------------------------ */
+  function drawSprite(sprite, cellX, cellY, bobPx) {
+    ctx.drawImage(sprite, cellX * CELL, cellY * CELL + (bobPx || 0), CELL, CELL);
+  }
+
+  function drawArrow(ax, ay, dx, dy, color, len, halfBase) {
+    var px = -dy, py = dx;
+    ctx.beginPath();
+    ctx.moveTo(ax + dx * len, ay + dy * len);
+    ctx.lineTo(ax + px * halfBase, ay + py * halfBase);
+    ctx.lineTo(ax - px * halfBase, ay - py * halfBase);
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,.55)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+
+  // Observation overlays: green/red next-cell tints (S/R/L), gold
+  // apple-direction arrows on the head-cell edges, white heading arrow.
+  function drawObservation(obs) {
+    var cells = Obs.getDangerCells(game);
+    var entries = [
+      ['straight', cells.straight, obs.danger_straight],
+      ['right', cells.right, obs.danger_right],
+      ['left', cells.left, obs.danger_left]
+    ];
+    entries.forEach(function (en) {
+      var c = en[1], danger = en[2];
+      var x = c.x * CELL, y = c.y * CELL;
+      ctx.fillStyle = danger ? 'rgba(255,60,60,.30)' : 'rgba(70,255,130,.26)';
+      ctx.fillRect(x, y, CELL, CELL);
+      ctx.strokeStyle = danger ? '#ff5252' : '#52ff7a';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(x + 2, y + 2, CELL - 4, CELL - 4);
+      ctx.fillStyle = danger ? '#ffb3b3' : '#baffd2';
+      ctx.font = 'bold 11px "Courier New", monospace';
+      ctx.fillText(en[0].charAt(0).toUpperCase(), x + 4, y + 13);
+    });
+    var head = game.snake[0];
+    var cx = head.x * CELL + CELL / 2, cy = head.y * CELL + CELL / 2;
+    if (obs.food_left) drawArrow(cx - 13, cy, -1, 0, '#ffd166', 6, 5);
+    if (obs.food_right) drawArrow(cx + 13, cy, 1, 0, '#ffd166', 6, 5);
+    if (obs.food_up) drawArrow(cx, cy - 13, 0, -1, '#ffd166', 6, 5);
+    if (obs.food_down) drawArrow(cx, cy + 13, 0, 1, '#ffd166', 6, 5);
+    drawArrow(cx + game.direction.x * 13, cy + game.direction.y * 13,
+              game.direction.x, game.direction.y, '#ffffff', 7, 7);
+  }
+
+  function draw(now) {
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    if (now < shakeUntil) {
+      ctx.translate(
+        Math.round((Math.random() - 0.5) * 8),
+        Math.round((Math.random() - 0.5) * 8)
+      );
+    }
+
+    // Board: walls on the border ring, grass checker inside
+    for (var y = 0; y < H; y++) {
+      for (var x = 0; x < W; x++) {
+        if (S.isWall(x, y)) drawSprite(wallSprite, x, y);
+        else if (S.isObstacle(game, x, y)) drawSprite(obstacleSprite, x, y);
+        else drawSprite(((x + y) % 2 === 0) ? grassA : grassB, x, y);
+      }
+    }
+
+    // Apple (gentle 1-art-pixel bob, purely cosmetic)
+    if (game.apple) {
+      var bob = (Math.floor(now / 280) % 2 === 0) ? -2 : 0;
+      ctx.fillStyle = 'rgba(46,94,32,.55)';
+      ctx.fillRect(game.apple.x * CELL + 7, game.apple.y * CELL + 26, 18, 4);
+      drawSprite(appleSprite, game.apple.x, game.apple.y, bob);
+    }
+
+    // Snake: tail first, head last (head carries the eyes/tongue)
+    for (var i = game.snake.length - 1; i >= 1; i--) {
+      var seg = game.snake[i];
+      drawSprite((i % 2 === 0) ? bodyA : bodyB, seg.x, seg.y);
+    }
+    var head = game.snake[0];
+    drawSprite(heads[dirName(game.direction)], head.x, head.y);
+
+    // Observation overlays (V mode) — computed fresh from live state
+    if (obsMode) {
+      lastObs = Obs.getObservation(game);
+      drawObservation(lastObs);
+    }
+
+    // Eat particles
+    for (var p = particles.length - 1; p >= 0; p--) {
+      var pt = particles[p];
+      ctx.fillStyle = pt.color;
+      ctx.fillRect(Math.round(pt.x), Math.round(pt.y), 5, 5);
+      pt.x += pt.vx; pt.y += pt.vy; pt.vy += 0.08; pt.life--;
+      if (pt.life <= 0) particles.splice(p, 1);
+    }
+
+    // Debug grid + coordinates
+    if (debugGrid) {
+      ctx.strokeStyle = 'rgba(255,255,255,.10)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (var gx = 0; gx <= W; gx++) { ctx.moveTo(gx * CELL + .5, 0); ctx.lineTo(gx * CELL + .5, H * CELL); }
+      for (var gy = 0; gy <= H; gy++) { ctx.moveTo(0, gy * CELL + .5); ctx.lineTo(W * CELL, gy * CELL + .5); }
+      ctx.stroke();
+      ctx.font = 'bold 9px "Courier New", monospace';
+      ctx.fillStyle = 'rgba(255,255,255,.38)';
+      for (var cy = 1; cy <= H - 2; cy++) {
+        for (var cx = 1; cx <= W - 2; cx++) {
+          ctx.fillText(cx + ',' + cy, cx * CELL + 2, cy * CELL + 10);
+        }
+      }
+      if (game.apple) {
+        ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 3;
+        ctx.strokeRect(game.apple.x * CELL + 1, game.apple.y * CELL + 1, CELL - 2, CELL - 2);
+      }
+      ctx.strokeStyle = '#7ed07e'; ctx.lineWidth = 3;
+      ctx.strokeRect(head.x * CELL + 1, head.y * CELL + 1, CELL - 2, CELL - 2);
+    }
+
+    ctx.restore();
+  }
+
+  /* --------------------------- Main loop ---------------------------
+     Rendering runs on rAF; the logic clock is the setInterval timer
+     above, so one-cell steps stay exactly on schedule even when the
+     browser throttles animation frames (background tab, occlusion). */
+  function frame(now) {
+    requestAnimationFrame(frame);
+    if (trainingActive && trainer && trainer.game) {
+      var savedGame = game;
+      game = trainer.game; // mirror the training episode onto the board
+      try { draw(now); syncHud(); el.overlay.hidden = true; } finally { game = savedGame; }
+    } else if (arenaTestActive && arenaGame) {
+      var savedGame2 = game;
+      game = arenaGame; // mirror the arena evaluation / replay onto the board
+      try { draw(now); syncHud(); el.overlay.hidden = true; } finally { game = savedGame2; }
+    } else {
+      draw(now);
+      syncHud();
+    }
+  }
+
+  /* ------------------------------ Input ------------------------------ */
+  var DIRS = {
+    ArrowUp: [0, -1], KeyW: [0, -1],
+    ArrowDown: [0, 1], KeyS: [0, 1],
+    ArrowLeft: [-1, 0], KeyA: [-1, 0],
+    ArrowRight: [1, 0], KeyD: [1, 0]
+  };
+
+  function steer(dx, dy) {
+    if (aiMode || trainingActive) { syncOverlay(); return; } // keyboard steering off in AI preview/training
+    var wasReady = game.state === 'ready';
+    S.queueDirection(game, dx, dy);
+    if (wasReady && game.state === 'playing') startSfx();
+    syncOverlay();
+  }
+
+  function primaryAction() {
+    if (trainingActive) return; // training owns the board while active
+    var before = game.state;
+    if (game.state === 'ready') { S.start(game); }
+    else if (game.state === 'paused') { S.togglePause(game); }
+    else if (game.state === 'gameover' || game.state === 'won') { reset(); S.start(game); }
+    if ((before === 'ready' || before === 'gameover' || before === 'won') && game.state === 'playing') startSfx();
+    syncOverlay();
+  }
+
+  function singleStep() {
+    if (game.state !== 'paused') return;
+    game.state = 'playing'; // step() only advances while playing
+    if (aiMode && brainReady) aiDecideForTick(); // AI single-step: one decision
+    var appleBefore = game.apple ? { x: game.apple.x, y: game.apple.y } : null;
+    var ev = S.step(game);
+    if (game.state === 'playing') game.state = 'paused';
+    onStep(ev, appleBefore);
+    syncOverlay();
+  }
+
+  window.addEventListener('keydown', function (e) {
+    ensureAudio(); // first gesture unlocks audio (autoplay policy)
+    if (e.repeat) return; // held keys must not re-trigger actions/queue entries
+    var dir = DIRS[e.code];
+    if (dir) {
+      e.preventDefault();
+      if (game.state === 'gameover' || game.state === 'won') return;
+      steer(dir[0], dir[1]);
+      return;
+    }
+    switch (e.code) {
+      case 'Space':
+        e.preventDefault();
+        if (trainingActive) {
+          if (trainingPaused) resumeTraining(); else pauseTraining();
+          break;
+        }
+        if (game.state === 'playing' || game.state === 'paused') {
+          S.togglePause(game); syncOverlay();
+        } else { primaryAction(); }
+        break;
+      case 'Enter':
+        e.preventDefault();
+        primaryAction();
+        break;
+      case 'KeyP':
+        if (game.state === 'playing' || game.state === 'paused') { S.togglePause(game); syncOverlay(); }
+        break;
+      case 'KeyR':
+        reset();
+        break;
+      case 'Period':
+      case 'KeyN':
+        singleStep();
+        break;
+      case 'KeyG':
+        debugGrid = !debugGrid;
+        break;
+      case 'KeyB':
+        toggleSfx();
+        break;
+      case 'KeyV':
+        toggleObsMode();
+        break;
+      case 'Escape':
+        if (!document.getElementById('arena-modal').hidden) closeArenaModal();
+        else if (document.getElementById('brain-panel').classList.contains('expanded')) setBrainExpanded(false);
+        else if (!settingsPanel.hidden) setSettingsOpen(false);
+        break;
+    }
+  });
+
+  window.addEventListener('pointerdown', ensureAudio);
+
+  canvas.addEventListener('click', function () {
+    if (game.state === 'ready' || game.state === 'paused') primaryAction();
+  });
+
+  // Never let the snake die unseen: auto-pause when the tab is hidden.
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden && game.state === 'playing') {
+      S.togglePause(game);
+      syncOverlay();
+    }
+  });
+
+  // Blur after click so a focused button can't double-fire when the
+  // player later presses Space/Enter (button activation + our handler).
+  el.overlayBtn.addEventListener('click', function (e) {
+    primaryAction();
+    e.currentTarget.blur();
+  });
+  el.pauseBtn.addEventListener('click', function (e) {
+    if (game.state === 'playing' || game.state === 'paused') { S.togglePause(game); syncOverlay(); }
+    else primaryAction();
+    e.currentTarget.blur();
+  });
+  document.getElementById('restart-btn').addEventListener('click', function (e) {
+    reset();
+    e.currentTarget.blur();
+  });
+  sfxBtn.addEventListener('click', function (e) {
+    ensureAudio();
+    toggleSfx();
+    e.currentTarget.blur();
+  });
+
+  // AI preview toggle + brain panel collapse + one-time model creation.
+  el.aiBtn.addEventListener('click', function (e) {
+    ensureAudio();
+    if (!brainReady || trainingActive) return;
+    setAiMode(!aiMode);
+    e.currentTarget.blur();
+  });
+  document.getElementById('brain-toggle').addEventListener('click', function (e) {
+    brainCollapsed = !brainCollapsed;
+    document.getElementById('brain-body').hidden = brainCollapsed;
+    e.currentTarget.textContent = brainCollapsed ? '▸' : '▾';
+    e.currentTarget.setAttribute('aria-expanded', String(!brainCollapsed));
+    e.currentTarget.blur();
+    if (!brainCollapsed) updateBrainPanel(true);
+  });
+
+  // Expand/maximize the network view for detailed inspection.
+  function setBrainExpanded(open) {
+    var panel = document.getElementById('brain-panel');
+    panel.classList.toggle('expanded', open);
+    var b = document.getElementById('brain-expand');
+    b.textContent = open ? '⤡' : '⤢';
+    b.setAttribute('aria-expanded', String(open));
+    requestAnimationFrame(function () {
+      renderNetwork(performance.now());
+      drawGraph();
+    });
+  }
+  document.getElementById('brain-expand').addEventListener('click', function (e) {
+    setBrainExpanded(!document.getElementById('brain-panel').classList.contains('expanded'));
+    e.currentTarget.blur();
+  });
+  // Short-height brain tabs (NETWORK / GRAPH / DATA): switch panes and
+  // redraw the newly visible canvas at its real size.
+  document.querySelectorAll('.brain-tabs button').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      document.querySelectorAll('.brain-tabs button').forEach(function (b) {
+        b.classList.toggle('on', b === btn);
+      });
+      document.querySelectorAll('.brain-tabpane').forEach(function (p) {
+        p.classList.toggle('active', p.dataset.pane === btn.dataset.tab);
+      });
+      requestAnimationFrame(function () {
+        renderNetwork(performance.now());
+        drawGraph();
+      });
+      btn.blur();
+    });
+  });
+  // Which network the canvas shows: ONLINE (acts) or TARGET (synced copy).
+  function setVizSource(src) {
+    vizSource = src;
+    vizWeights = null;
+    vizTargetCache = null;
+    document.getElementById('viz-online').classList.toggle('on', src === 'online');
+    document.getElementById('viz-target').classList.toggle('on', src === 'target');
+    renderNetwork(performance.now());
+  }
+  document.getElementById('viz-online').addEventListener('click', function (e) {
+    setVizSource('online');
+    e.currentTarget.blur();
+  });
+  document.getElementById('viz-target').addEventListener('click', function (e) {
+    setVizSource('target');
+    e.currentTarget.blur();
+  });
+
+  window.addEventListener('resize', function () {
+    renderNetwork(performance.now());
+    drawGraph();
+  });
+
+  if (Brain && Brain.init) {
+    Brain.init(Brain.DEFAULT_SEED).then(function () {
+      brainReady = true;
+      ensureTrainer();
+      el.aiBtn.disabled = false;
+      el.aiBtn.textContent = 'AI PREVIEW';
+      updateBrainPanel(true);
+      drawGraph();
+    }).catch(function (err) {
+      console.error('AI brain failed to initialise:', err);
+      el.aiBtn.textContent = 'AI UNAVAILABLE';
+    });
+  }
+
+  /* Phase 5 Arena Test Center: evaluation-only. Greedy episodes on the
+     10 obstacle arenas through the same engine/observation/brain path,
+     mirrored on the board, with failure replay. Never trains and never
+     writes training statistics (its results live in arenaResults). */
+  var Arenas = window.SnakeArenas;
+  var arenaModal = document.getElementById('arena-modal');
+  var arenaTestActive = false;
+  var arenaGame = null;
+  var arenaRunToken = 0;
+  var arenaRunningIdx = -1;
+  var replayActive = false;
+  var replayTimer = null;
+  var lastFailure = null;
+  var checkpointLoaded = false;
+  var arenaResults = {};
+  try { arenaResults = JSON.parse(window.localStorage.getItem('snake-arena-results') || '{}') || {}; } catch (e) { arenaResults = {}; }
+  var arenaCardEls = [];
+  function saveArenaResults() {
+    try { window.localStorage.setItem('snake-arena-results', JSON.stringify(arenaResults)); } catch (e) {}
+  }
+  function drawArenaPreview(canvas, arena) {
+    var cell = 6;
+    canvas.width = 20 * cell; canvas.height = 20 * cell;
+    var c = canvas.getContext('2d');
+    var obs = Arenas.buildObstacles(arena);
+    for (var y = 0; y < 20; y++) {
+      for (var x = 0; x < 20; x++) {
+        var k = x + ',' + y;
+        if (x === 0 || y === 0 || x === 19 || y === 19) c.fillStyle = '#8a6a4a';
+        else if (obs.has(k)) c.fillStyle = '#5a6472';
+        else c.fillStyle = ((x + y) % 2 === 0) ? '#9cc45e' : '#8db84f';
+        c.fillRect(x * cell, y * cell, cell, cell);
+      }
+    }
+    c.fillStyle = '#43aa4f';
+    [[8, 10], [9, 10]].forEach(function (p) { c.fillRect(p[0] * cell, p[1] * cell, cell, cell); });
+    c.fillStyle = '#7ed957';
+    c.fillRect(10 * cell, 10 * cell, cell, cell);
+    var ax = 16, ay = 3;
+    if (obs.has(ax + ',' + ay)) { ax = 3; ay = 4; }
+    c.fillStyle = '#e63946';
+    c.beginPath(); c.arc(ax * cell + 3, ay * cell + 3, 2.4, 0, Math.PI * 2); c.fill();
+  }
+  function arenaMetricsText(idx) {
+    var r = arenaResults[idx];
+    if (!r) return 'NOT RUN YET';
+    return 'SUCCESS <b>' + r.successRate.toFixed(0) + '%</b> (' + r.successes + '/' + r.episodes + ') · AVG APPLES <b>' + r.avgApples.toFixed(2) + '</b><br>' +
+      'BEST <b>' + r.bestApples + '</b> · WALL ' + r.terminations.wall + ' · OBSTACLE ' + r.terminations.obstacle +
+      ' · SELF ' + r.terminations.self + ' · TIMEOUT ' + r.terminations.timeout;
+  }
+  function updateArenaCard(idx) {
+    var els = arenaCardEls[idx];
+    if (!els) return;
+    els.stats.innerHTML = arenaMetricsText(idx);
+    els.replay.disabled = !(lastFailure && lastFailure.arenaIdx === idx);
+  }
+  function buildArenaCards() {
+    var wrap = document.getElementById('arena-cards');
+    Arenas.ARENAS.forEach(function (arena, idx) {
+      var card = document.createElement('div');
+      card.className = 'arena-card';
+      card.innerHTML = '<h4>ARENA ' + arena.id + ' — ' + arena.name + '</h4>' +
+        '<div class="arena-diff">' + arena.difficulty + ' · SEEDS ' + Arenas.arenaSeeds(idx)[0] + '–' + Arenas.arenaSeeds(idx)[99] + '</div>';
+      var cv = document.createElement('canvas');
+      drawArenaPreview(cv, arena);
+      card.appendChild(cv);
+      var stats = document.createElement('div');
+      stats.className = 'arena-stats';
+      card.appendChild(stats);
+      var row = document.createElement('div');
+      row.className = 'row';
+      var runBtn = document.createElement('button');
+      runBtn.type = 'button';
+      runBtn.textContent = 'RUN';
+      runBtn.addEventListener('click', function () { runArena(idx); runBtn.blur(); });
+      var replayBtn = document.createElement('button');
+      replayBtn.type = 'button';
+      replayBtn.textContent = 'REPLAY FAILURE';
+      replayBtn.disabled = true;
+      replayBtn.addEventListener('click', function () { startReplay(idx); replayBtn.blur(); });
+      row.appendChild(runBtn);
+      row.appendChild(replayBtn);
+      card.appendChild(row);
+      wrap.appendChild(card);
+      arenaCardEls[idx] = { card: card, stats: stats, run: runBtn, replay: replayBtn };
+      updateArenaCard(idx);
+    });
+  }
+  function arenaAggregate() {
+    var idxs = Object.keys(arenaResults).map(Number);
+    if (!idxs.length) return null;
+    var tot = { episodes: 0, successes: 0, apples: 0, terminations: { wall: 0, obstacle: 0, self: 0, success: 0, timeout: 0 } };
+    idxs.forEach(function (i) {
+      var r = arenaResults[i];
+      tot.episodes += r.episodes; tot.successes += r.successes; tot.apples += r.avgApples * r.episodes;
+      Object.keys(tot.terminations).forEach(function (k) { tot.terminations[k] += r.terminations[k]; });
+    });
+    return tot;
+  }
+  function updateArenaAggregate() {
+    var elx = document.getElementById('arena-aggregate');
+    var agg = arenaAggregate();
+    if (!agg) { elx.textContent = 'No arena results yet — run an arena to record real outcomes.'; return; }
+    elx.innerHTML = 'AGGREGATE (completed arenas): <b>' + agg.episodes + '</b> episodes · success <b>' +
+      (agg.successes / agg.episodes * 100).toFixed(1) + '%</b> · avg apples <b>' + (agg.apples / agg.episodes).toFixed(2) + '</b><br>' +
+      'terminations — wall ' + agg.terminations.wall + ' · obstacle ' + agg.terminations.obstacle + ' · self ' + agg.terminations.self +
+      ' · success ' + agg.terminations.success + ' · timeout ' + agg.terminations.timeout;
+  }
+  function drawArenaChart() {
+    var cv = document.getElementById('arena-chart');
+    var size = fitCanvas(cv, cv.getContext('2d'));
+    if (!size) return;
+    var g = cv.getContext('2d');
+    var w = size.w, h = size.h;
+    g.clearRect(0, 0, w, h);
+    var L = 34, B = 18, T = 8;
+    var pw = w - L - 10, ph = h - T - B;
+    g.font = '9px "Courier New", monospace';
+    [0, 50, 100].forEach(function (pct) {
+      var y = T + ph - (pct / 100) * ph;
+      g.strokeStyle = 'rgba(255,255,255,.12)';
+      g.beginPath(); g.moveTo(L, y); g.lineTo(L + pw, y); g.stroke();
+      g.fillStyle = 'rgba(232,238,247,.55)';
+      g.fillText(String(pct), 6, y + 3);
+    });
+    var any = false;
+    Arenas.ARENAS.forEach(function (arena, idx) {
+      var r = arenaResults[idx];
+      var x0 = L + (pw * idx) / 10, bw = pw / 10 - 4;
+      g.fillStyle = 'rgba(232,238,247,.55)';
+      g.fillText(arena.id, x0 + 2, h - 5);
+      if (!r) return;
+      any = true;
+      var bh = (r.successRate / 100) * ph;
+      g.fillStyle = '#52ff7a';
+      g.fillRect(x0, T + ph - bh, bw, bh);
+      g.fillStyle = '#ff6b6b';
+      g.fillRect(x0, T, bw, ph - bh);
+    });
+    if (!any) {
+      g.fillStyle = '#ffd166';
+      g.font = 'bold 11px "Courier New", monospace';
+      g.textAlign = 'center';
+      g.fillText('NO RESULTS YET', L + pw / 2, T + ph / 2 + 4);
+      g.textAlign = 'left';
+    }
+  }
+  function snapFrame(g) {
+    return {
+      snake: g.snake.map(function (p) { return { x: p.x, y: p.y }; }),
+      dir: { x: g.direction.x, y: g.direction.y },
+      apple: g.apple ? { x: g.apple.x, y: g.apple.y } : null
+    };
+  }
+  function setArenaStatus(msg) {
+    document.getElementById('arena-status').textContent = msg;
+  }
+  function updateArenaButtons() {
+    var running = arenaRunningIdx >= 0;
+    document.getElementById('arena-run-all').disabled = running;
+    document.getElementById('arena-stop').disabled = !running;
+    arenaCardEls.forEach(function (els, idx) { if (els) els.run.disabled = running; });
+  }
+  async function runArenaWithToken(idx, token) {
+    var arena = Arenas.ARENAS[idx];
+    var model = Brain.getModel();
+    arenaRunningIdx = idx;
+    updateArenaButtons();
+    setArenaStatus('ARENA ' + arena.id + ' ' + arena.name + ' — RUNNING (greedy, ε=0, no training)');
+    var agg = { successes: 0, totalApples: 0, totalSteps: 0, totalReward: 0, best: 0,
+                terminations: { wall: 0, obstacle: 0, self: 0, success: 0, timeout: 0 }, applesList: [] };
+    var seeds = Arenas.arenaSeeds(idx);
+    for (var e = 0; e < seeds.length; e++) {
+      if (token !== arenaRunToken) break;
+      var g = Arenas.createArenaGame(idx, Arenas.mulberry32(seeds[e]));
+      arenaGame = g;
+      arenaTestActive = true;
+      var frames = [snapFrame(g)];
+      var steps = 0, rewardSum = 0, reason = null;
+      while (steps < Arenas.MAX_STEPS) {
+        var obs = Obs.getObservation(g);
+        var action = Brain.predictWith(model, obs.vector).action;
+        var dir = Brain.applyAction(g.direction, action);
+        S.queueDirection(g, dir.x, dir.y);
+        var ev = S.step(g);
+        steps++;
+        frames.push(snapFrame(g));
+        if (steps % 48 === 0) await new Promise(function (r) { setTimeout(r, 0); });
+        if (token !== arenaRunToken) break;
+        if (ev.died) { rewardSum += Arenas.REWARDS.death; reason = ev.reason; break; }
+        if (ev.ate) {
+          rewardSum += (g.score === Arenas.SUCCESS_APPLES) ? Arenas.REWARDS.fifthApple : Arenas.REWARDS.apple;
+          if (g.score >= Arenas.SUCCESS_APPLES) { reason = 'success'; break; }
+        } else {
+          rewardSum += Arenas.REWARDS.step;
+        }
+        if (ev.won) { reason = 'success'; break; }
+      }
+      if (token !== arenaRunToken) break;
+      if (!reason) reason = 'timeout';
+      agg.terminations[reason]++;
+      if (reason === 'success') agg.successes++;
+      agg.totalApples += g.score; agg.totalSteps += steps; agg.totalReward += rewardSum;
+      if (g.score > agg.best) agg.best = g.score;
+      agg.applesList.push(g.score);
+      if (reason !== 'success') {
+        lastFailure = { arenaIdx: idx, frames: frames };
+        updateArenaCard(idx);
+      }
+      document.getElementById('arena-progress').textContent =
+        'ARENA ' + arena.id + ' · EPISODE ' + (e + 1) + '/100 · APPLES ' + g.score + ' · ' + reason.toUpperCase();
+    }
+    arenaTestActive = false;
+    arenaRunningIdx = -1;
+    if (token === arenaRunToken && agg.applesList.length === seeds.length) {
+      var sorted = agg.applesList.slice().sort(function (a, b) { return a - b; });
+      var med = sorted.length % 2 ? sorted[Math.floor(sorted.length / 2)] : (sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2;
+      arenaResults[idx] = {
+        arenaId: arena.id, name: arena.name, difficulty: arena.difficulty,
+        episodes: agg.applesList.length, successes: agg.successes,
+        successRate: (agg.successes / agg.applesList.length) * 100,
+        avgApples: agg.totalApples / agg.applesList.length,
+        medianApples: med, avgSteps: agg.totalSteps / agg.applesList.length,
+        avgReward: agg.totalReward / agg.applesList.length,
+        bestApples: agg.best, terminations: agg.terminations,
+        seeds: Arenas.arenaSeeds(idx)
+      };
+      saveArenaResults();
+      updateArenaCard(idx);
+      drawArenaChart();
+      updateArenaAggregate();
+      setArenaStatus('ARENA ' + arena.id + ' COMPLETE — SUCCESS ' + arenaResults[idx].successRate.toFixed(0) + '% · model: ' + (checkpointLoaded ? 'trained checkpoint' : 'untrained seed 1234'));
+    }
+    updateArenaButtons();
+  }
+  async function runArena(idx) {
+    if (trainingActive) stopTraining(false);
+    if (aiMode) setAiMode(false);
+    stopReplay();
+    await runArenaWithToken(idx, ++arenaRunToken);
+  }
+  async function runAllArenas() {
+    if (trainingActive) stopTraining(false);
+    if (aiMode) setAiMode(false);
+    stopReplay();
+    var token = ++arenaRunToken;
+    for (var i = 0; i < 10; i++) {
+      if (token !== arenaRunToken) break;
+      await runArenaWithToken(i, token);
+    }
+  }
+  function stopArenaRun() {
+    arenaRunToken++;
+    arenaTestActive = false;
+    arenaRunningIdx = -1;
+    updateArenaButtons();
+  }
+  function startReplay(idx) {
+    if (!lastFailure || lastFailure.arenaIdx !== idx) return;
+    stopArenaRun();
+    if (trainingActive) stopTraining(false);
+    if (aiMode) setAiMode(false);
+    arenaModal.hidden = true;
+    var arena = Arenas.ARENAS[idx];
+    var frames = lastFailure.frames;
+    arenaGame = {
+      snake: frames[0].snake, direction: frames[0].dir, apple: frames[0].apple,
+      obstacles: Arenas.buildObstacles(arena), score: frames[0].snake.length - 3,
+      pending: [], tick: 0,
+      width: 20, height: 20, state: 'playing', arenaId: arena.id
+    };
+    arenaTestActive = true;
+    replayActive = true;
+    document.getElementById('replay-label').textContent = 'REPLAY — LAST FAILURE · ARENA ' + arena.id + ' ' + arena.name;
+    document.getElementById('replay-chip').hidden = false;
+    var fi = 0;
+    replayTimer = setInterval(function () {
+      fi++;
+      if (fi >= frames.length) {
+        document.getElementById('replay-label').textContent = 'REPLAY ENDED — ARENA ' + arena.id + ' (stop to reset)';
+        clearInterval(replayTimer);
+        replayTimer = null;
+        return;
+      }
+      arenaGame.snake = frames[fi].snake;
+      arenaGame.direction = frames[fi].dir;
+      arenaGame.apple = frames[fi].apple;
+      arenaGame.score = frames[fi].snake.length - 3;
+      arenaGame.tick = fi;
+    }, 90);
+  }
+  function stopReplay() {
+    if (replayTimer) { clearInterval(replayTimer); replayTimer = null; }
+    if (replayActive) {
+      replayActive = false;
+      arenaTestActive = false;
+      document.getElementById('replay-chip').hidden = true;
+      reset();
+    }
+  }
+  function closeArenaModal() {
+    arenaModal.hidden = true;
+  }
+  document.getElementById('arena-open-btn').addEventListener('click', function (e) {
+    ensureAudio();
+    if (trainingActive) stopTraining(false);
+    if (!arenaCardEls.length) buildArenaCards();
+    arenaCardEls.forEach(function (_, idx) { updateArenaCard(idx); });
+    drawArenaChart();
+    updateArenaAggregate();
+    setArenaStatus('Greedy evaluation (ε=0) · model: ' + (checkpointLoaded ? 'trained checkpoint' : 'untrained seed 1234 — no checkpoint in this browser session'));
+    arenaModal.hidden = false;
+    e.currentTarget.blur();
+  });
+  document.getElementById('arena-close').addEventListener('click', function (e) {
+    closeArenaModal();
+    e.currentTarget.blur();
+  });
+  document.getElementById('arena-run-all').addEventListener('click', function (e) {
+    runAllArenas();
+    e.currentTarget.blur();
+  });
+  document.getElementById('arena-stop').addEventListener('click', function (e) {
+    stopArenaRun();
+    setArenaStatus('STOPPED');
+    e.currentTarget.blur();
+  });
+  document.getElementById('replay-stop').addEventListener('click', function (e) {
+    stopReplay();
+    e.currentTarget.blur();
+  });
+
+  /* Phase 4 training mode wiring. The trainer (training.js) owns its
+     own game instance built from the same engine; frame() mirrors it
+     onto the board while training is active. Checkpoint persistence
+     is localStorage JSON (weights + metadata); the Phase 3 untrained
+     initialization is backed up separately on first trainer creation. */
+  var Training = window.SnakeTraining;
+  var trainer = null;
+  var trainingActive = false;
+  var trainingPaused = false;
+  var trainingSpeed = 1;
+  var trainingLoopId = 0;
+
+  // DEBUG STATE collapse (auto-collapses at short heights unless manually toggled)
+  var debugTouched = false;
+  function setDebugCollapsed(collapsed) {
+    document.getElementById('debug-panel-body').hidden = collapsed;
+    var b = document.getElementById('debug-toggle');
+    b.textContent = collapsed ? '▸' : '▾';
+    b.setAttribute('aria-expanded', String(!collapsed));
+  }
+  document.getElementById('debug-toggle').addEventListener('click', function (e) {
+    debugTouched = true;
+    setDebugCollapsed(!document.getElementById('debug-panel-body').hidden);
+    e.currentTarget.blur();
+  });
+  function autoCollapseDebug() {
+    if (debugTouched) return;
+    setDebugCollapsed(window.innerHeight <= 760);
+  }
+  window.addEventListener('resize', autoCollapseDebug);
+
+  function setTrainNote(msg) {
+    var elx = document.getElementById('train-note');
+    if (elx) elx.textContent = msg;
+  }
+  function saveCheckpoint(showNote) {
+    if (!trainer) return false;
+    try {
+      window.localStorage.setItem('snake-dqn-checkpoint', JSON.stringify(Training.serialize(trainer.dqn)));
+      if (showNote !== false) setTrainNote('SAVED · EP ' + trainer.dqn.episodes.length);
+      return true;
+    } catch (e) {
+      console.error('checkpoint save failed', e);
+      setTrainNote('SAVE FAILED');
+      return false;
+    }
+  }
+  function ensureTrainer() {
+    if (trainer) return trainer;
+    trainer = Training.createTrainer(Brain.DEFAULT_SEED);
+    try {
+      if (!window.localStorage.getItem('snake-brain-backup-phase3')) {
+        window.localStorage.setItem('snake-brain-backup-phase3', JSON.stringify({
+          phase: 3, seed: Brain.DEFAULT_SEED, weights: Brain.getWeightsData(trainer.dqn.online)
+        }));
+      }
+      var saved = window.localStorage.getItem('snake-dqn-checkpoint');
+      if (saved) { Training.applyCheckpoint(trainer.dqn, JSON.parse(saved)); checkpointLoaded = true; }
+    } catch (e) { console.error('checkpoint restore failed', e); }
+    trainer.startEpisode();
+    return trainer;
+  }
+  function loadCheckpoint() {
+    try {
+      var raw = window.localStorage.getItem('snake-dqn-checkpoint');
+      if (!raw) { setTrainNote('NO CHECKPOINT SAVED'); return false; }
+      ensureTrainer();
+      Training.applyCheckpoint(trainer.dqn, JSON.parse(raw));
+      checkpointLoaded = true;
+      trainer.startEpisode();
+      vizWeights = null;
+      vizTargetCache = null;
+      drawGraph();
+      updateTrainingPanel();
+      updateBrainPanel(true);
+      setTrainNote('BRAIN LOADED · EP ' + trainer.dqn.episodes.length);
+      return true;
+    } catch (e) {
+      console.error('checkpoint load failed', e);
+      setTrainNote('LOAD FAILED');
+      return false;
+    }
+  }
+  function updateTrainingPanel() {
+    var dqn = trainer ? trainer.dqn : null;
+    var eps = dqn ? dqn.episodes : [];
+    var rates = Brain.computeEpisodeRates(eps);
+    var lastSucc = rates.successRates.length ? rates.successRates[rates.successRates.length - 1] : null;
+    var lastFail = rates.failureRates.length ? rates.failureRates[rates.failureRates.length - 1] : null;
+    var avg = eps.length ? eps.reduce(function (s, e) { return s + e.apples; }, 0) / eps.length : null;
+    var status = trainingActive && !trainingPaused ? 'TRAINING IN PROGRESS'
+      : trainingPaused ? 'TRAINING PAUSED'
+      : (trainer && eps.length) ? 'TRAINING STOPPED' : 'NO TRAINING DATA YET';
+    document.getElementById('train-status').textContent = status;
+    var toggle = document.getElementById('train-toggle');
+    toggle.textContent = trainingActive && !trainingPaused ? 'PAUSE TRAINING'
+      : trainingPaused ? 'RESUME TRAINING' : 'START TRAINING';
+    toggle.classList.toggle('on', trainingActive && !trainingPaused);
+    document.getElementById('st-episodes').textContent = eps.length;
+    document.getElementById('st-success').textContent = lastSucc == null ? '—' : lastSucc.toFixed(0) + '%';
+    document.getElementById('st-failure').textContent = lastFail == null ? '—' : lastFail.toFixed(0) + '%';
+    document.getElementById('st-avg').textContent = avg == null ? '—' : avg.toFixed(2);
+    document.getElementById('st-best').textContent = dqn ? dqn.bestScore : 0;
+    document.getElementById('st-epsilon').textContent = dqn ? dqn.epsilon.toFixed(3) : '1.000';
+    document.getElementById('st-buffer').textContent = (dqn ? dqn.buffer.size : 0) + ' / 10000';
+    document.getElementById('st-updates').textContent = dqn ? dqn.gradientUpdates : 0;
+    document.getElementById('st-loss').textContent = dqn && dqn.lastLoss != null ? dqn.lastLoss.toFixed(4) : '—';
+    document.getElementById('st-sync').textContent = dqn
+      ? (dqn.config.targetSyncEvery - (dqn.gradientUpdates % dqn.config.targetSyncEvery)) : '—';
+  }
+  async function trainingLoop(loopId) {
+    var tr = ensureTrainer();
+    while (trainingActive && !trainingPaused && loopId === trainingLoopId) {
+      var sliceSteps = trainingSpeed >= 20 ? 4 : trainingSpeed >= 5 ? 2 : 1;
+      for (var i = 0; i < sliceSteps && trainingActive && !trainingPaused && loopId === trainingLoopId; i++) {
+        var res = tr.stepOnce();
+        lastDecision = tr.lastDecision;
+        if (tr.dqn.buffer.size >= tr.dqn.config.warmup) {
+          try { await tr.trainOnce(); } catch (e) { console.error('trainStep failed', e); }
+        }
+        if (res.done) {
+          if (tr.dqn.episodes.length % 10 === 0) saveCheckpoint(false);
+          drawGraph();
+          tr.startEpisode();
+        }
+      }
+      updateTrainingPanel();
+      if (trainingSpeed === 1) startPulse(); else renderNetwork(performance.now());
+      await new Promise(function (res) { setTimeout(res, 0); });
+    }
+    updateTrainingPanel();
+  }
+  function startTraining() {
+    if (!brainReady) return;
+    if (aiMode) setAiMode(false);
+    ensureTrainer();
+    trainingActive = true;
+    trainingPaused = false;
+    trainingLoop(++trainingLoopId);
+    updateTrainingPanel();
+  }
+  function pauseTraining() {
+    trainingPaused = true;
+    updateTrainingPanel();
+  }
+  function resumeTraining() {
+    if (!trainingActive) return;
+    trainingPaused = false;
+    trainingLoop(++trainingLoopId);
+    updateTrainingPanel();
+  }
+  function stopTraining(save) {
+    trainingActive = false;
+    trainingPaused = false;
+    trainingLoopId++;
+    if (save) saveCheckpoint(false);
+    updateTrainingPanel();
+    reset();
+  }
+  document.getElementById('train-toggle').addEventListener('click', function (e) {
+    ensureAudio();
+    if (!brainReady) return;
+    if (!trainingActive) startTraining();
+    else if (!trainingPaused) pauseTraining();
+    else resumeTraining();
+    e.currentTarget.blur();
+  });
+  document.getElementById('train-stop').addEventListener('click', function (e) {
+    stopTraining(true);
+    setTrainNote('STOPPED · CHECKPOINT SAVED');
+    e.currentTarget.blur();
+  });
+  document.getElementById('train-reset').addEventListener('click', function (e) {
+    trainingActive = false;
+    trainingPaused = false;
+    trainingLoopId++;
+    ensureTrainer();
+    Training.resetDqnState(trainer.dqn);
+    trainer.startEpisode();
+    vizWeights = null;
+    vizTargetCache = null;
+    drawGraph();
+    updateTrainingPanel();
+    updateBrainPanel(true);
+    setTrainNote('RESET — stats cleared, checkpoint kept');
+    e.currentTarget.blur();
+  });
+  document.getElementById('train-save').addEventListener('click', function (e) {
+    ensureTrainer();
+    saveCheckpoint(true);
+    e.currentTarget.blur();
+  });
+  document.getElementById('train-load').addEventListener('click', function (e) {
+    ensureAudio();
+    loadCheckpoint();
+    e.currentTarget.blur();
+  });
+  document.querySelectorAll('.train-speed button').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      trainingSpeed = parseInt(btn.dataset.speed, 10) || 1;
+      document.querySelectorAll('.train-speed button').forEach(function (b) {
+        b.classList.toggle('on', b === btn);
+      });
+      btn.blur();
+    });
+  });
+
+  // Settings gear: toggle panel, close on outside pointerdown or Esc.
+  var settingsBtn = document.getElementById('settings-btn');
+  var settingsPanel = document.getElementById('settings-panel');
+  function setSettingsOpen(open) {
+    settingsPanel.hidden = !open;
+    settingsBtn.setAttribute('aria-expanded', String(open));
+    settingsBtn.classList.toggle('open', open);
+    document.body.classList.toggle('settings-open', open); // dock: shift app right, no board overlap
+  }
+  settingsBtn.addEventListener('click', function (e) {
+    ensureAudio();
+    setSettingsOpen(settingsPanel.hidden);
+    e.currentTarget.blur();
+  });
+  document.addEventListener('pointerdown', function (e) {
+    if (!settingsPanel.hidden &&
+        !settingsPanel.contains(e.target) &&
+        !settingsBtn.contains(e.target)) {
+      setSettingsOpen(false);
+    }
+  });
+
+  document.querySelectorAll('.dpad button').forEach(function (btn) {
+    btn.addEventListener('pointerdown', function (e) {
+      e.preventDefault();
+      var map = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+      var d = map[btn.dataset.dir];
+      if (game.state === 'gameover' || game.state === 'won') return;
+      steer(d[0], d[1]);
+      btn.blur();
+    });
+  });
+
+  syncAudioButtons();
+  autoCollapseDebug();
+  updateTrainingPanel();
+  syncOverlay();
+  syncHud();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
